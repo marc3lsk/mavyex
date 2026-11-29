@@ -16,7 +16,9 @@
         <Setter Property="Foreground" Value="{DynamicResource Fg}" />
         <Setter Property="Background" Value="{DynamicResource InputBg}" />
         <Setter Property="CaretBrush" Value="{DynamicResource Fg}" />
-        <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+        <Setter Property="SelectionTextBrush" Value="White" />
+        <Setter Property="SelectionOpacity" Value="1" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="6,4" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -49,7 +51,9 @@
         <Setter Property="Foreground" Value="{DynamicResource Fg}" />
         <Setter Property="Background" Value="{DynamicResource InputBg}" />
         <Setter Property="CaretBrush" Value="{DynamicResource Fg}" />
-        <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+        <Setter Property="SelectionTextBrush" Value="White" />
+        <Setter Property="SelectionOpacity" Value="1" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="6,4" />
         <Setter Property="VerticalContentAlignment" Value="Center" />

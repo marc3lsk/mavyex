@@ -20,6 +20,8 @@ public static class Paint
     public static Color Mul(Color c, double k) => Color.FromArgb((byte)Math.Clamp(c.A * k, 0, 255), c.R, c.G, c.B);
     /// <summary>Neutral overlay: white on dark, black on light.</summary>
     public static Color Tint(byte alpha) => Dark ? Color.FromArgb(alpha, 255, 255, 255) : Color.FromArgb(alpha, 0, 0, 0);
+    /// <summary>Muted blue of a highlighted row (list cursor, palette, path suggestions) in the dark theme.</summary>
+    public static readonly Color DarkSelFill = Color.FromRgb(46, 64, 96);
     public static Color SelectedText => Dark ? Color.FromRgb(255, 196, 92) : Color.FromRgb(176, 84, 0);
     public static Color Res(string key) => Application.Current.Resources[key] is SolidColorBrush b ? b.Color : Colors.Magenta;
     public static Color Fg => Res("Fg");

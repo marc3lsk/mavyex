@@ -48,7 +48,7 @@ public static class RowPaint
     }
 
     public static Color CursorColor(bool active) =>
-        active ? (Paint.Dark ? Paint.Mul(Paint.Accent, 0.55) : Color.FromRgb(200, 221, 253)) : Paint.Tint(28);
+        active ? (Paint.Dark ? Paint.DarkSelFill : Color.FromRgb(200, 221, 253)) : Paint.Tint(28);
 
     /// <summary>Text colour of an entry (selection, hidden / cut dim, compare marks, white on the dark accent cursor).</summary>
     public static Color TextColor(RowContext ctx, Entry e, bool isCursor, bool selected, bool dropTarget, out Diff? diff)

@@ -169,7 +169,7 @@ public sealed partial class MainWindow
             };
             var row = new Border { Height = 24, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand };
             bool sel = i == pal.Sel;
-            row.Background = sel ? Paint.B(Paint.Mul(Paint.Accent, 0.45)) : Brushes.Transparent;
+            row.Background = sel ? Paint.B(Paint.Dark ? Paint.DarkSelFill : Paint.Mul(Paint.Accent, 0.45)) : Brushes.Transparent;
             row.MouseEnter += (_, _) => { if (!sel) row.Background = Paint.B(Paint.Tint(14)); };
             row.MouseLeave += (_, _) => { if (!sel) row.Background = Brushes.Transparent; };
             var d = new DockPanel();

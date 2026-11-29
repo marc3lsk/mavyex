@@ -39,4 +39,9 @@
     <InternalsVisibleTo Include="Mavyex.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- text selection drawn behind the text (not as a translucent adorner over it), so SelectionTextBrush applies -->
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Controls.Text.UseAdornerForTextboxSelectionRendering" Value="false" />
+  </ItemGroup>
+
 </Project>

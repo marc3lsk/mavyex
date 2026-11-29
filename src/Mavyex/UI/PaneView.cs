@@ -499,7 +499,7 @@ public sealed class PaneView : Border
             int idx = i;
             var rowB = new Border { Height = 24, CornerRadius = new CornerRadius(5), Cursor = Cursors.Hand };
             bool sel = pe.Sel == i;
-            rowB.Background = sel ? Paint.B(Paint.Mul(Paint.Accent, Paint.Dark ? 0.5 : 0.3)) : Brushes.Transparent;
+            rowB.Background = sel ? Paint.B(Paint.Dark ? Paint.DarkSelFill : Paint.Mul(Paint.Accent, 0.3)) : Brushes.Transparent;
             rowB.MouseEnter += (_, _) => { if (!sel) rowB.Background = Paint.B(Paint.Tint(14)); };
             rowB.MouseLeave += (_, _) => { if (!sel) rowB.Background = Brushes.Transparent; };
             var g = new DockPanel { LastChildFill = true };

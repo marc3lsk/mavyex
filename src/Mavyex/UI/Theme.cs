@@ -33,7 +33,7 @@ internal static class Theme
         IsDark = choice == ThemeChoice.Dark || (choice == ThemeChoice.System && SystemIsDark());
         bool d = IsDark;
         var r = Application.Current.Resources;
-        void Set(string key, Color c)
+        void Set(object key, Color c)
         {
             var b = new SolidColorBrush(c);
             b.Freeze();
@@ -57,6 +57,12 @@ internal static class Theme
         Set("HlFg", d ? Rgb(255, 196, 92) : Rgb(176, 84, 0));
         Set("HlBg", d ? Rgb(255, 196, 92, 28) : Rgb(255, 160, 40, 45));
         Set("ErrorFg", d ? Rgb(255, 110, 110) : Rgb(200, 30, 30));
+        // TextBox selection (drawn behind the text, see the csproj switch) falls back to these system brushes
+        var selFill = d ? Rgb(52, 74, 112) : Rgb(66, 125, 230);
+        Set(SystemColors.HighlightBrushKey, selFill);
+        Set(SystemColors.HighlightTextBrushKey, Colors.White);
+        Set(SystemColors.InactiveSelectionHighlightBrushKey, selFill);
+        Set(SystemColors.InactiveSelectionHighlightTextBrushKey, Colors.White);
         foreach (Window w in Application.Current.Windows) TitleBar(w);
     }
 
