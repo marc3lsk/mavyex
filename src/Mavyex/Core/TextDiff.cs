@@ -181,7 +181,7 @@ public static class TextDiff
         byte[] bytes;
         try
         {
-            if (Services.Sftp.IsRemote(p)) bytes = Services.Sftp.ReadHead(p, Max + 1);
+            if (Services.Remote.IsRemote(p)) bytes = Services.Remote.ReadHead(p, Max + 1);
             else if (Services.Archive.SplitInner(p) is var (zip, inner)) bytes = Services.Archive.ReadHead(zip, inner, Max + 1);
             else bytes = ReadLocalHead(p, Max + 1);
         }

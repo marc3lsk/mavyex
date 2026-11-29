@@ -26,11 +26,12 @@ search, install) are in `README.md`. The user writes Slovak; answer in Slovak, k
 | `Core/Actions.cs`, `Text.cs` | `Act` enum, palette list, names, `Bindings` (most specific modifiers first), shortcut labels; natural sort, sizes, palette fuzzy |
 | `Core/TextDiff.cs` | non-UI diff engine for the compare window (DiffPlex) |
 | `Services/Archive.cs` | zip/jar, tar, tar.gz/tgz, gz as folders; listing cache; edit sessions (staging folder, `Save`/`Discard`) |
+| `Services/Ftp.cs`, `Remote.cs` | FTP/FTPS (FluentFTP): sites by name (`ftp:\name\dir`, `Store.FtpSites`), client pool, transfers; `Remote` = SFTP/FTP facade used by generic code (SFTP-only: chown, PuTTY, aliases, sha256) |
 | `Services/Sftp.cs` | SSH.NET + SshNet.Agent (Pageant only); pool, TOFU `known_hosts.json` (Rust format), aliases, transfers, chown |
 | `Services/Ops.cs`, `RecycleBin.cs` | background copy/move/trash/delete/zip jobs (`Job` polled by the UI, `Completed` event), conflict policies |
 | `Services/Search.cs`, `Deep.cs` | Smart/Fuzzy/Wildcard/Regex + `:size :age :date :type :ext` filters; subfolder / content walker (`Drain`, callback) |
 | `Services/Editor.cs`, `Props.cs` | F4: text-file program + per-extension overrides (non-text → shell "edit" verb), migration of the old template/rules; Windows Properties dialog |
-| `Native/SingleInstance.cs`, `Installer.cs` | mutex + CurrentUserOnly named pipe; per-user installer (PATH, Apps & features, Start menu). **Installer never run on the user's machine** |
+| `Native/SingleInstance.cs`, `Installer.cs`, `Credentials.cs` | mutex + CurrentUserOnly named pipe; per-user installer (PATH, Apps & features, Start menu); FTP passwords in the Credential Manager. **Installer never run on the user's machine** |
 | `UI/MainWindow*.cs` | app.rs App: state + `Render()`; `.Actions` (Run), `.Events` (keys, mouse, menus, path bar, drag & drop), `.Overlays` (palette, dialogs) |
 | `UI/PaneView.cs` | one pane: tab strip, drives, nav + path bar/suggestions, search bar, header, virtualized list, footer |
 | `UI/FileRows.cs` | custom-drawn `FileRow` / `GridRow` (OnRender like egui), `RowContext`, `RowPaint.Columns` |
@@ -67,6 +68,9 @@ search, install) are in `README.md`. The user writes Slovak; answer in Slovak, k
 - Live testing: test instance with `MAVYEX_HOME=<scratch>` + `MAVYEX_SOFTWARE_RENDER=1`, screenshot only that process's
   window with PrintWindow (popups like the path suggestions are separate windows and don't show up). Reset its
   state.json before each run, otherwise it opens the last folders. Temporary demo hooks must be removed (grep `DEMO`).
+- FTP: `FtpLiveTests` runs a full round trip only when `MAVYEX_FTP_TEST_URL` / `_USER` / `_PASS` are set (pyftpdlib in a
+  venv works: `python -m pyftpdlib -p 2121 -u tester -P secret -w`). Store test passwords with `CredWrite`, not `cmdkey`
+  (it mangles quoted passwords from scripts). Remote tabs (SFTP and FTP) are not restored at startup – navigate in a demo hook.
 - Tested live (screenshots): panes in dark theme, shell icons, search bar + highlight, compare marks, Quick Look,
   grid view, palette, copy dialog, browsing a zip, inline rename. **Not exercised:** real keyboard/mouse input, drag &
   drop, slow-click rename, context menus, tab dragging, SFTP against a server, jobs window with a real long copy,

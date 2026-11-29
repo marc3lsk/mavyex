@@ -50,6 +50,11 @@ public static class ContentHash
 
     private static void Start(Key k)
     {
+        if (Ftp.IsRemote(k.Path))
+        {
+            Finish(k, null); // FTP has no remote hashing: the date rule applies
+            return;
+        }
         if (Sftp.IsRemote(k.Path))
         {
             lock (queueLock)

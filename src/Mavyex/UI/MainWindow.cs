@@ -98,6 +98,7 @@ public sealed partial class MainWindow : Window
         }
         else WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Sftp.SetAliases(new Dictionary<string, string>(store.Aliases));
+        Ftp.SetSites(store.FtpSites);
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (home.Length == 0) home = @"C:\";
@@ -140,7 +141,7 @@ public sealed partial class MainWindow : Window
             var ps = Store.Panes[idx];
             foreach (var ts in ps.Tabs)
             {
-                if (!Sftp.IsRemote(ts.Path) && Directory.Exists(ts.Path))
+                if (!Remote.IsRemote(ts.Path) && Directory.Exists(ts.Path))
                 {
                     var t = NewTabObj(ts.Path);
                     t.SetSortRaw(ts.Sort, ts.Asc);
@@ -344,7 +345,7 @@ public sealed partial class MainWindow : Window
                 statusLeft.Children.Add(details);
             }
         }
-        else if (Sftp.ConnectingNow() is { Count: > 0 } conns)
+        else if (Remote.ConnectingNow() is { Count: > 0 } conns)
         {
             // SFTP connect in progress: spinner + server + phase + elapsed seconds
             var c = conns.OrderBy(x => x.Since).First();
@@ -487,7 +488,7 @@ public sealed partial class MainWindow : Window
             }
         }
         changed |= PollDeepCore();
-        if (Sftp.ConnectingNow().Count > 0) changed = true; // animate the connect indicator
+        if (Remote.ConnectingNow().Count > 0) changed = true; // animate the connect indicator
         // folders we could not watch (network shares, archives): slow mtime poll
         foreach (var p in Panes)
         {
@@ -496,7 +497,7 @@ public sealed partial class MainWindow : Window
             if ((DateTime.Now - t.LastPoll).TotalMilliseconds > 2000)
             {
                 t.LastPoll = DateTime.Now;
-                if (!Sftp.IsRemote(t.Path) && Fs.DirMtime(t.Path) != t.Mtime)
+                if (!Remote.IsRemote(t.Path) && Fs.DirMtime(t.Path) != t.Mtime)
                 {
                     t.Reload(null);
                     changed = true;
@@ -571,7 +572,7 @@ public sealed partial class MainWindow : Window
         if (srcs.Count == 0) return;
         if (kind is OpKind.Copy or OpKind.Move && dest != null)
         {
-            bool virtualDest = Sftp.IsRemote(dest) || Archive.InArchive(dest);
+            bool virtualDest = Remote.IsRemote(dest) || Archive.InArchive(dest);
             // remote / archive folders are listed once; local ones are probed name by name
             List<Entry> existing = [];
             if (virtualDest)
@@ -618,7 +619,7 @@ public sealed partial class MainWindow : Window
     /// may have deleted only some); archive and SFTP items count as gone when the job succeeded.</summary>
     private void NoteDeleted(Job job, List<string> srcs, List<Entry> rows)
     {
-        var deleted = srcs.Where(p => Sftp.IsRemote(p) || Archive.Split(p) is not null
+        var deleted = srcs.Where(p => Remote.IsRemote(p) || Archive.Split(p) is not null
             ? job.State == JobState.Done
             : !File.Exists(p) && !Directory.Exists(p)).ToList();
         foreach (var t in Panes.SelectMany(p => p.Tabs)) t.NoteDeleted(deleted, rows);
@@ -723,7 +724,7 @@ public sealed partial class MainWindow : Window
         foreach (var (k, path) in want)
         {
             if (watched.ContainsKey(k) || watchFailed.Contains(k)) continue;
-            if (Sftp.IsRemote(path) || Archive.SplitInner(path) != null || Archive.Split(path) != null || !Directory.Exists(path))
+            if (Remote.IsRemote(path) || Archive.SplitInner(path) != null || Archive.Split(path) != null || !Directory.Exists(path))
             {
                 watchFailed.Add(k);
                 continue;
@@ -814,7 +815,7 @@ public sealed partial class MainWindow : Window
         SaveWindowGeom();
         SaveState();
         foreach (var w in watched.Values) w.Dispose();
-        Sftp.DisconnectAll();
+        Remote.DisconnectAll();
         if (jobsWindow != null)
         {
             jobsWindow.AllowClose = true;

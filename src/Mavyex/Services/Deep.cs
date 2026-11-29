@@ -130,7 +130,7 @@ public static class Deep
     /// <summary>Symlinks / junctions are listed but not descended into (cycles, duplicates).</summary>
     private static bool IsReparse(string p)
     {
-        if (Sftp.IsRemote(p)) return false;
+        if (Remote.IsRemote(p)) return false;
         try
         {
             return File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint);

@@ -35,7 +35,7 @@ public static class PathSuggestions
             if (dirPart.Length == 0) dir = baseDir;
             else if (VPath.ParseUserPath(dirPart, baseDir) is { } d) dir = d;
             else return [];
-            if (Sftp.IsRemote(dir)) return []; // never hit the network on every keystroke
+            if (Remote.IsRemote(dir)) return []; // never hit the network on every keystroke
             List<Entry> rd;
             try { rd = Fs.ReadDir(dir); } catch { return []; }
             var l = leaf.ToLowerInvariant();
@@ -57,7 +57,7 @@ public static class PathSuggestions
         }
         foreach (var (p, score) in store.Frecent())
         {
-            var full = Sftp.Pretty(p) is { } pr ? $"{p} {pr}" : p;
+            var full = Remote.Pretty(p) is { } pr ? $"{p} {pr}" : p;
             var best = Max2(Text.Fuzzy(fq, full), Text.Fuzzy(fq, VPath.DisplayName(p)) + 20);
             if (best is { } s) ranked.Add((s + Math.Min((int)score, 100) / 2, p, "recent"));
         }

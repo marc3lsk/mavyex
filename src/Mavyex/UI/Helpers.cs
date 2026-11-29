@@ -72,7 +72,7 @@ public static class Helpers
         _ => (Color.FromRgb(120, 60, 200), "different size"),
     };
 
-    public static bool IsLocal(string p) => !Sftp.IsRemote(p) && Archive.Split(p) is null;
+    public static bool IsLocal(string p) => !Remote.IsRemote(p) && Archive.Split(p) is null;
 
     private sealed record ContentKey(string A, string B, DateTime? Ma, DateTime? Mb);
     /// <summary>Results of byte-for-byte comparisons: null = still running.</summary>

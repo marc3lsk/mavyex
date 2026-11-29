@@ -235,7 +235,7 @@ public sealed class GridRow : FrameworkElement
             // thumbnail (images) or a large shell icon
             var area = new Rect(rect.X + 4, rect.Y + 4, Math.Max(1, rect.Width - 8), 74);
             bool drawn = false;
-            if (!e.IsDir && !e.IsUp && !Sftp.IsRemote(e.Path) && Thumbs.IsThumbnailable(e.Ext, e.Size))
+            if (!e.IsDir && !e.IsUp && !Remote.IsRemote(e.Path) && Thumbs.IsThumbnailable(e.Ext, e.Size))
             {
                 if (Thumbs.Get(e.Path, InvalidateVisual) is { } img && img.Width > 0 && img.Height > 0)
                 {

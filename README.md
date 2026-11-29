@@ -113,6 +113,19 @@ handled by mavyex). **Ctrl+Shift+K** (or palette → *Connect to SFTP server*) o
 - Not available remotely: content search (name search in subfolders works but is slow), thumbnails; remote tabs are not
   restored at startup.
 
+## FTP / FTPS
+Palette → **Settings: FTP servers** manages the servers: **name**, **URL** (`ftp://host[:port][/start/folder]`,
+`ftps://…` for TLS – explicit, port 990 = implicit), **user** (empty = anonymous) and **password**. Passwords are stored
+in the **Windows Credential Manager** (*Windows Credentials* → `mavyex:ftp:<name>`), never in `state.json`; leave the
+password box empty to keep the saved one. TLS certificates must be trusted by Windows.
+
+- `ftp:` (palette → *FTP: servers*) lists the servers; each opens at its URL's start folder. Paths look like
+  `ftp:\name\dir\file`; in the path bar you can also type `ftp://name/dir` or the server's own URL.
+- Works like SFTP: tabs, history, favorites, Quick Look, copy / move / drag between FTP and local folders (folders
+  recursively, progress + cancel, mtime kept when the server supports MFMT), new folder / file, rename, permanent delete,
+  F4 with upload on save. FTP ↔ SFTP / FTP → FTP copies go through a local folder.
+- Compare panes (`Ctrl+M`) can't hash files on an FTP server: same size + different date is decided by the date.
+
 ## Quick Look, compare, archives
 - **F3 – Quick Look:** side panel that follows the cursor: text (first 64 KB), images (png/jpg/gif/bmp/webp/ico),
   folder summaries, zip contents, hex head for binary files. Close with the ✕ or F3 again.

@@ -53,7 +53,7 @@ public sealed class TextDiffWindow : Window
         this.darkChanged = darkChanged;
         SetResourceReference(StyleProperty, "BaseWindow");
         SetResourceReference(AppThemeProbeProperty, "RowSelBorder");
-        static string Name(string p) => Sftp.Pretty(p) ?? p;
+        static string Name(string p) => Remote.Pretty(p) ?? p;
         Title = $"mavyex — Compare: {Name(a)}  ↔  {Name(b)}";
         Width = 1100;
         Height = 680;

@@ -49,6 +49,23 @@ public sealed class ChownDialog : Dialog
     public bool Recursive = true, Sudo;
 }
 /// <summary>F4 editor settings: default command + per-extension rules.</summary>
+/// <summary>One FTP server row being edited. OrigName = name it had when the dialog opened (to move / delete its
+/// password); Password = newly typed password (null = keep the stored one).</summary>
+public sealed class FtpRow
+{
+    public string Name = "", Url = "", User = "";
+    public string? OrigName;
+    public string? Password;
+    public bool HasPassword;
+}
+
+/// <summary>FTP server settings being edited (working copies; saved on OK).</summary>
+public sealed class FtpDialog : Dialog
+{
+    public List<FtpRow> Rows = [];
+    public int FocusRow = -1;
+}
+
 /// <summary>F4 settings being edited (working copies; saved on OK). FocusRule = row whose extension box gets the focus
 /// after the dialog is rebuilt (a row was just added).</summary>
 public sealed class EditorDialog : Dialog

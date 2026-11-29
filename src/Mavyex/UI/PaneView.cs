@@ -433,14 +433,14 @@ public sealed class PaneView : Border
     {
         crumbs.Children.Clear();
         var path = Tab.Path;
-        bool remote = Sftp.IsRemote(path);
+        bool remote = Remote.IsRemote(path);
         var list = new List<(string Label, string Target)>();
         string acc = "";
         foreach (var c in VPath.Components(path))
         {
             acc = acc.Length == 0 ? c : VPath.Join(acc, c);
             var label = c.TrimEnd('\\');
-            if (remote && list.Count == 1 && Sftp.CrumbLabel(path) is { } l) label = l; // the server segment shows its alias
+            if (remote && list.Count == 1 && Remote.CrumbLabel(path) is { } l) label = l; // the server segment shows its alias
             var target = acc.Length == 2 && acc[1] == ':' ? acc + "\\" : acc;
             list.Add((label, target));
         }
@@ -522,7 +522,7 @@ public sealed class PaneView : Border
             g.Children.Add(tag);
             var label = new TextBlock
             {
-                Text = sg.Tag.Length == 0 ? VPath.DisplayName(sg.Path) : (Sftp.Pretty(sg.Path) ?? sg.Path),
+                Text = sg.Tag.Length == 0 ? VPath.DisplayName(sg.Path) : (Remote.Pretty(sg.Path) ?? sg.Path),
                 FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
             };
             label.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
@@ -1017,9 +1017,9 @@ public sealed class PaneView : Border
         if (tab.LoadingTo is { } to)
         {
             var secs = (DateTime.Now - tab.LoadingSince!.Value).TotalSeconds;
-            parts.Add(Sftp.ConnectingTo(to) is { } c
+            parts.Add(Remote.ConnectingTo(to) is { } c
                 ? $"{MainWindow.Spinner()} Connecting to {c.Label} – {c.Phase} … {secs:0}s"
-                : $"{MainWindow.Spinner()} Loading {Sftp.Pretty(to) ?? VPath.DisplayName(to)} … {secs:0}s");
+                : $"{MainWindow.Spinner()} Loading {Remote.Pretty(to) ?? VPath.DisplayName(to)} … {secs:0}s");
         }
         parts.Add(tab.SelectionSummary());
         if (tab.Current is { IsDir: false } cur) parts.Add("· " + cur.Name);

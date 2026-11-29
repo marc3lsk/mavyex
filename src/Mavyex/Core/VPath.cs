@@ -200,8 +200,8 @@ public static class VPath
         var s = input.Trim().Trim('"', '\'').Trim();
         if (s.Length == 0) return null;
         if (s.StartsWith("file:///", StringComparison.OrdinalIgnoreCase)) s = s[8..].Replace("%20", " ");
-        if (Services.Sftp.FromUrl(s) is { } remote) return remote;
-        if (Services.Sftp.IsRemote(s)) return LexicalNormalize(s.Replace('/', '\\'));
+        if (Services.Remote.FromUrl(s) is { } remote) return remote;
+        if (Services.Remote.IsRemote(s)) return LexicalNormalize(s.Replace('/', '\\'));
         s = ExpandEnv(s);
         if (s == "~" || s.StartsWith("~/") || s.StartsWith("~\\"))
             s = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + s[1..];

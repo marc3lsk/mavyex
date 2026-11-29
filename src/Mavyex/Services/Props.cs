@@ -11,7 +11,7 @@ public static partial class Props
     public static void Show(IReadOnlyList<string> paths)
     {
         // app.rs checked this before calling props::show; kept here so every caller gets the same message
-        if (paths.Any(p => Sftp.IsRemote(p) || Archive.SplitInner(p) is not null))
+        if (paths.Any(p => Remote.IsRemote(p) || Archive.SplitInner(p) is not null))
             throw new InvalidOperationException("Properties work on local files only");
         if (paths.Count == 0) return;
         if (paths.Count == 1)

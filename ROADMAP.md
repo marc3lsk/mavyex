@@ -15,6 +15,7 @@ Legenda: ✅ hotové · 🟡 rozpracované / čiastočné · ⬜ nápad
 - ✅ **Porovnanie a synchronizácia panelov** – zvýraznenie rozdielov, výber rozdielov, kopírovanie do druhého panelu.
 - ✅ **Archívy ako priečinky** – zip/jar sa dajú prechádzať, vyhľadávať v nich a kopírovať von (len na čítanie).
 - ✅ **SFTP cez Pageant** – pripojenie (`sftp://user@host`), listing, kopírovanie / presun / mazanie / premenovanie / nový priečinok, otvorenie súboru. Hotové fázy 1–3; ďalej: editácia na mieste s uploadom, remote → remote, synchronizácia priečinkov, resume prenosov.
+- ✅ **FTP / FTPS** – servery v nastaveniach (názov, URL `ftp://` / `ftps://`, meno, heslo vo Windows Credential Manageri), `ftp:` zoznam serverov, listing, prenosy oboma smermi s progresom a Cancel, mkdir / nový súbor / premenovanie / mazanie, F4 s uploadom. Ďalej: SFTP kľúče/heslá mimo Pageantu, remote → remote, resume prenosov, porovnanie obsahu (FTP nemá hash).
 
 ## Hľadanie
 - ✅ Smart / Fuzzy / Wildcard / Regex, hľadanie v podpriečinkoch, manuálny exclude.

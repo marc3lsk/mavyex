@@ -59,6 +59,16 @@ public sealed class EditorRule
     public string Args { get; set; } = "";
 }
 
+/// <summary>A configured FTP server (the password is in the Windows Credential Manager, see Native.Credentials).</summary>
+public sealed class FtpSite
+{
+    /// <summary>Unique name; the virtual path is <c>ftp:\Name\dir</c>.</summary>
+    public string Name { get; set; } = "";
+    /// <summary><c>ftp://host[:port][/start/dir]</c>, or <c>ftps://</c> for TLS (explicit; port 990 = implicit).</summary>
+    public string Url { get; set; } = "";
+    public string User { get; set; } = "";
+}
+
 /// <summary>Remembered window placement (outer position, inner size), in device-independent pixels.</summary>
 public sealed class WinGeom
 {
@@ -86,6 +96,8 @@ public sealed class Store
 {
     /// <summary>SFTP connection aliases: user@host:port -> short name.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
+    /// <summary>FTP servers (name, URL, user; passwords in the Credential Manager).</summary>
+    public List<FtpSite> FtpSites { get; set; } = [];
     /// <summary>F4 program for all text files (empty = Notepad); see Services.Editor.</summary>
     public string EditorProgram { get; set; } = "";
     /// <summary>Arguments for <see cref="EditorProgram"/> ({file} {dir} {line}; empty = just the file).</summary>

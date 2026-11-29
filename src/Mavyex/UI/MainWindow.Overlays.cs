@@ -284,6 +284,7 @@ public sealed partial class MainWindow
             SftpAliasDialog => "SFTP alias",
             ChownDialog => "Change owner",
             EditorDialog => "Editor for F4",
+            FtpDialog => "FTP servers",
             ArchiveUpdateDialog => "Archive changed",
             DeleteDialog { Permanent: true } => "Delete permanently",
             DeleteDialog => "Delete",
@@ -461,6 +462,91 @@ public sealed partial class MainWindow
                 }, false);
                 break;
             }
+            case FtpDialog fd:
+            {
+                card.Width = 760;
+                stack.Children.Add(Label("Servers are listed at ftp: (palette → \"FTP: servers\") and can be typed as ftp://name/path. " +
+                                         "URL: ftp://host[:port][/start/folder], ftps://… for TLS. Passwords are kept in the Windows Credential Manager.", weak: true));
+                var star = new GridLength(1, GridUnitType.Star);
+                Grid Row(params (UIElement El, GridLength W)[] cells)
+                {
+                    var g = new Grid();
+                    for (int i = 0; i < cells.Length; i++)
+                    {
+                        if (cells[i].El is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
+                        g.ColumnDefinitions.Add(new ColumnDefinition { Width = cells[i].W });
+                        Grid.SetColumn(cells[i].El, i);
+                        g.Children.Add(cells[i].El);
+                    }
+                    return g;
+                }
+                TextBox Box(string text, Action<string> set, string hint)
+                {
+                    var tb = new TextBox { Text = text, Height = 28, Margin = new Thickness(0, 2, 6, 4), Tag = hint };
+                    tb.TextChanged += (_, _) => set(tb.Text);
+                    return tb;
+                }
+                var rows = new StackPanel();
+                if (fd.Rows.Count > 0)
+                    rows.Children.Add(Row((Label("Name", weak: true), new GridLength(140)), (Label("URL", weak: true), star),
+                        (Label("User", weak: true), new GridLength(140)), (Label("Password", weak: true), new GridLength(140)), (new FrameworkElement(), new GridLength(28))));
+                Control? focus = null;
+                for (int i = 0; i < fd.Rows.Count; i++)
+                {
+                    var r = fd.Rows[i];
+                    var name = Box(r.Name, s => r.Name = s, "my-server");
+                    var url = Box(r.Url, s => r.Url = s, "ftp://host[:port][/folder]");
+                    var user = Box(r.User, s => r.User = s, "anonymous");
+                    var pw = new PasswordBox { Height = 28, Margin = new Thickness(0, 2, 6, 4) };
+                    string Hint() => r.Password is { Length: > 0 } ? "" : r.Password != null ? "(will be cleared)" : r.HasPassword ? "•••••• (saved)" : "";
+                    if (r.Password != null) pw.Password = r.Password;
+                    pw.Tag = Hint();
+                    pw.PasswordChanged += (_, _) =>
+                    {
+                        r.Password = pw.Password.Length > 0 ? pw.Password : r.HasPassword ? null : "";
+                        pw.Tag = Hint();
+                    };
+                    pw.ToolTip = "Leave empty to keep the saved password";
+                    var del = new IconBtn(Paint.Ico.Close, "Remove this server") { Margin = new Thickness(0, 2, 0, 4) };
+                    var idx = i;
+                    del.Click += () =>
+                    {
+                        fd.Rows.RemoveAt(idx);
+                        fd.FocusRow = -1;
+                        OpenDialog();
+                    };
+                    rows.Children.Add(Row((name, new GridLength(140)), (url, star), (user, new GridLength(140)), (pw, new GridLength(140)), (del, new GridLength(28))));
+                    if (i == fd.FocusRow) focus = name;
+                }
+                stack.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+                var add = new Button { Content = "+ Add server", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+                add.Click += (_, _) =>
+                {
+                    fd.Rows.Add(new FtpRow { Url = "ftp://" });
+                    fd.FocusRow = fd.Rows.Count - 1;
+                    OpenDialog();
+                };
+                stack.Children.Add(add);
+                if (focus != null)
+                {
+                    var f = focus;
+                    Dispatcher.BeginInvoke(() => f.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+                    fd.FocusRow = -1;
+                }
+                OkCancel(() =>
+                {
+                    if (SaveFtpSites(fd) is { } err)
+                    {
+                        Say($"⚠ {err}");
+                        Render();
+                        return;
+                    }
+                    Say(Store.FtpSites.Count == 0 ? "FTP servers saved" : "FTP servers saved – open them at ftp:");
+                    CloseDialog();
+                    Render();
+                }, false);
+                break;
+            }
             case ArchiveUpdateDialog au:
             {
                 stack.Children.Add(Label($"You changed the contents of \"{Dn(au.Zip)}\"."));
@@ -584,7 +670,7 @@ public sealed partial class MainWindow
                 keep.ToolTip = "Save as \"name (2)\"";
                 Btn("Overwrite", () => ConflictChoice(cf, Policy.Overwrite));
                 Btn("Skip", () => ConflictChoice(cf, Policy.Skip));
-                if (!Sftp.IsRemote(cf.Dest))
+                if (!Remote.IsRemote(cf.Dest))
                 {
                     var nb = Btn("Overwrite if newer", () => ConflictChoice(cf, Policy.Newer));
                     nb.ToolTip = "Replace only when the new file is newer";
@@ -625,6 +711,46 @@ public sealed partial class MainWindow
         card.Child = stack;
         overlayCard = card;
         overlay.Children.Add(card);
+    }
+
+    /// <summary>Validates the FTP rows and saves them (settings + passwords). Returns an error message, or null.</summary>
+    private string? SaveFtpSites(FtpDialog fd)
+    {
+        var rows = fd.Rows.Where(r => r.Name.Trim().Length > 0 || r.Url.Trim() is { Length: > 0 } u && u != "ftp://").ToList();
+        foreach (var r in rows)
+        {
+            r.Name = r.Name.Trim();
+            r.Url = r.Url.Trim();
+            r.User = r.User.Trim();
+            if (!Ftp.ValidName(r.Name)) return $"\"{r.Name}\": a name is required and can't contain \\ / : * ? \" < > |";
+            if (Ftp.ParseUrl(r.Url) == null) return $"{r.Name}: invalid URL \"{r.Url}\" – use ftp://host[:port][/folder] or ftps://…";
+        }
+        var dup = rows.GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (dup != null) return $"the name \"{dup.Key}\" is used twice";
+        try
+        {
+            // passwords first: a failure leaves the settings as they were
+            foreach (var r in rows)
+            {
+                var target = Native.Credentials.FtpTarget(r.Name);
+                bool renamed = r.OrigName != null && !string.Equals(r.OrigName, r.Name, StringComparison.Ordinal);
+                if (r.Password is { Length: > 0 } pw) Native.Credentials.Write(target, r.User, pw);
+                else if (r.Password == "") Native.Credentials.Delete(target);
+                else if (renamed && Native.Credentials.Read(Native.Credentials.FtpTarget(r.OrigName!)) is { } old)
+                    Native.Credentials.Write(target, r.User, old);
+            }
+            var keep = new HashSet<string>(rows.Select(r => r.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (var gone in Store.FtpSites.Select(s => s.Name).Concat(rows.Select(r => r.OrigName ?? "")))
+                if (gone.Length > 0 && !keep.Contains(gone)) Native.Credentials.Delete(Native.Credentials.FtpTarget(gone));
+        }
+        catch (IOException e)
+        {
+            return e.Message;
+        }
+        Store.FtpSites = rows.Select(r => new FtpSite { Name = r.Name, Url = r.Url, User = r.User }).ToList();
+        Store.Save();
+        Ftp.SetSites(Store.FtpSites);
+        return null;
     }
 
     private void CloseDialog()

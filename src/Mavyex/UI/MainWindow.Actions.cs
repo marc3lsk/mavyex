@@ -100,7 +100,7 @@ public sealed partial class MainWindow
                 var p = tab.Current is { IsDir: true, IsUp: false } e ? e.Path : tab.Path;
                 bool on = Store.ToggleFavorite(p);
                 dirty = true;
-                Say(on ? $"Added {Sftp.Pretty(p) ?? VPath.DisplayName(p)} to favorites ★" : "Removed from favorites");
+                Say(on ? $"Added {Remote.Pretty(p) ?? VPath.DisplayName(p)} to favorites ★" : "Removed from favorites");
                 break;
             }
             case Act.SftpAlias:
@@ -143,6 +143,26 @@ public sealed partial class MainWindow
                 Say("Type sftp://user@host[:port]/path – keys come from Pageant");
                 break;
             case Act.SftpRoot: Navigate(pi, "sftp:"); break;
+            case Act.FtpRoot:
+                if (Store.FtpSites.Count == 0) Run(Act.FtpSettings);
+                else Navigate(pi, Ftp.Prefix);
+                break;
+            case Act.FtpSettings:
+                dialog = new FtpDialog
+                {
+                    Rows = Store.FtpSites.Select(s => new FtpRow
+                    {
+                        Name = s.Name, Url = s.Url, User = s.User, OrigName = s.Name,
+                        HasPassword = Native.Credentials.Exists(Native.Credentials.FtpTarget(s.Name)),
+                    }).ToList(),
+                };
+                if (((FtpDialog)dialog).Rows.Count == 0)
+                {
+                    ((FtpDialog)dialog).Rows.Add(new FtpRow { Url = "ftp://" });
+                    ((FtpDialog)dialog).FocusRow = 0;
+                }
+                OpenDialog();
+                break;
             case Act.QuickLook: preview = !preview; break;
             case Act.TextCompare: TextCompare(); break;
             case Act.ViewCycle:
@@ -188,7 +208,7 @@ public sealed partial class MainWindow
                 break;
             case Act.Root:
             {
-                var root = Sftp.RootOf(tab.Path) ?? VPath.Components(tab.Path).FirstOrDefault();
+                var root = Remote.RootOf(tab.Path) ?? VPath.Components(tab.Path).FirstOrDefault();
                 if (root != null && !VPath.Same(root, tab.Path)) Navigate(pi, root);
                 break;
             }
@@ -224,7 +244,7 @@ public sealed partial class MainWindow
                 var paths = tab.Targets();
                 var dir = tab.Path;
                 if (paths.Count == 0) return;
-                if (Sftp.IsRemote(dir) || Archive.InArchive(dir) || paths.Any(p => Sftp.IsRemote(p) || Archive.InArchive(p)))
+                if (Remote.IsRemote(dir) || Archive.InArchive(dir) || paths.Any(p => Remote.IsRemote(p) || Archive.InArchive(p)))
                 {
                     Say("Zipping works on local files only");
                     return;
@@ -240,7 +260,7 @@ public sealed partial class MainWindow
                 var paths = tab.Targets();
                 if (paths.Count > 0)
                 {
-                    bool permanent = a == Act.DeletePermanent || paths.Any(p => Sftp.IsRemote(p) || Archive.SplitInner(p) != null);
+                    bool permanent = a == Act.DeletePermanent || paths.Any(p => Remote.IsRemote(p) || Archive.SplitInner(p) != null);
                     dialog = new DeleteDialog { Paths = paths, Permanent = permanent };
                     OpenDialog();
                 }
@@ -337,7 +357,7 @@ public sealed partial class MainWindow
             {
                 var paths = a == Act.FolderProperties ? [] : tab.Targets();
                 if (paths.Count == 0) paths = [tab.Path];
-                if (paths.Any(p => Sftp.IsRemote(p) || Archive.SplitInner(p) != null))
+                if (paths.Any(p => Remote.IsRemote(p) || Archive.SplitInner(p) != null))
                 {
                     Say("Properties work on local files only");
                     return;
@@ -394,7 +414,7 @@ public sealed partial class MainWindow
         {
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = exe.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase) };
             foreach (var a in args) psi.ArgumentList.Add(a);
-            if (cwd != null && !Sftp.IsRemote(cwd)) psi.WorkingDirectory = cwd;
+            if (cwd != null && !Remote.IsRemote(cwd)) psi.WorkingDirectory = cwd;
             return Process.Start(psi) != null;
         }
         catch
@@ -433,7 +453,7 @@ public sealed partial class MainWindow
             Navigate(pi, e.Path);
             return;
         }
-        if (Sftp.IsRemote(e.Path))
+        if (Remote.IsRemote(e.Path))
         {
             var (path, name) = (e.Path, e.Name);
             Say($"Downloading {name}…");
@@ -442,7 +462,7 @@ public sealed partial class MainWindow
                 string msg;
                 try
                 {
-                    var tmp = Sftp.FetchTemp(path);
+                    var tmp = Remote.FetchTemp(path);
                     try
                     {
                         OpenWithShell(tmp);
@@ -584,7 +604,7 @@ public sealed partial class MainWindow
     /// downloaded first and uploaded again whenever they are saved.</summary>
     private void EditFile(string path)
     {
-        if (Sftp.IsRemote(path))
+        if (Remote.IsRemote(path))
         {
             var name = VPath.DisplayName(path);
             Say($"Downloading {name} for editing…");
@@ -592,7 +612,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    var local = Sftp.FetchTemp(path);
+                    var local = Remote.FetchTemp(path);
                     Dispatcher.BeginInvoke(() => { StartRemoteEdit(path, local); Render(); });
                 }
                 catch (Exception e)
@@ -658,7 +678,7 @@ public sealed partial class MainWindow
                     Task.Run(() =>
                     {
                         string? err = null;
-                        try { Sftp.Upload(local, remote, CancellationToken.None, _ => { }); }
+                        try { Remote.Upload(local, remote, CancellationToken.None, _ => { }); }
                         catch (Exception ex) { err = ex.Message; }
                         Dispatcher.BeginInvoke(() => UploadDone(remote, err));
                     });
@@ -759,7 +779,7 @@ public sealed partial class MainWindow
             return;
         }
         var target = VPath.Join(VPath.Parent(path) ?? "", newName);
-        bool remote = Sftp.IsRemote(path);
+        bool remote = Remote.IsRemote(path);
         string rpath = path, rtarget = target;
         // inside an archive the rename happens in its staging copy
         if (Archive.SplitInner(path) != null)
@@ -775,7 +795,7 @@ public sealed partial class MainWindow
                 return;
             }
         }
-        bool exists = remote ? Sftp.Exists(rtarget) : File.Exists(rtarget) || Directory.Exists(rtarget);
+        bool exists = remote ? Remote.Exists(rtarget) : File.Exists(rtarget) || Directory.Exists(rtarget);
         if (rtarget != rpath && exists && !string.Equals(rtarget, rpath, StringComparison.OrdinalIgnoreCase))
         {
             Say($"⚠ \"{newName}\" already exists");
@@ -783,7 +803,7 @@ public sealed partial class MainWindow
         }
         try
         {
-            if (remote) Sftp.Rename(rpath, rtarget);
+            if (remote) Remote.Rename(rpath, rtarget);
             else if (Directory.Exists(rpath)) Directory.Move(rpath, rtarget);
             else File.Move(rpath, rtarget);
             Say($"Renamed to {newName}");
@@ -848,10 +868,10 @@ public sealed partial class MainWindow
         }
         try
         {
-            if (Sftp.IsRemote(target))
+            if (Remote.IsRemote(target))
             {
-                if (folder) Sftp.Mkdir(target);
-                else Sftp.CreateFile(target);
+                if (folder) Remote.Mkdir(target);
+                else Remote.CreateFile(target);
             }
             else if (folder)
             {

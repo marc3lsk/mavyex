@@ -308,7 +308,7 @@ public static class Ops
         {
             case OpKind.Trash:
                 job.Publish(0, 1, $"{srcs.Count} item(s)");
-                if (srcs.Any(Sftp.IsRemote))
+                if (srcs.Any(Remote.IsRemote))
                     throw new OpException("Remote files can't go to the Recycle Bin – use permanent delete");
                 RecycleBin.DeleteAll(srcs);
                 break;
@@ -320,7 +320,7 @@ public static class Ops
                     if (job.IsCancelled) throw new OperationCanceledException();
                     try
                     {
-                        if (Sftp.IsRemote(s)) Sftp.RemoveAll(s);
+                        if (Remote.IsRemote(s)) Remote.RemoveAll(s);
                         else RemoveAny(s);
                     }
                     catch (Exception e)
@@ -339,7 +339,7 @@ public static class Ops
                 {
                     try
                     {
-                        if (Sftp.IsRemote(s)) return Sftp.SizeOf(s);
+                        if (Remote.IsRemote(s)) return Remote.SizeOf(s);
                         return Archive.SplitInner(s) is { } a ? Archive.Size(a.Zip, a.Inner) : TreeSize(s);
                     }
                     catch
@@ -355,7 +355,7 @@ public static class Ops
                     if (VPath.FileName(s) is not { } name) continue;
                     var policy = PolicyOf(policies, orig[i]);
                     pr.NewerOnly = policy == Policy.Newer;
-                    bool rs = Sftp.IsRemote(s), rd = Sftp.IsRemote(dest);
+                    bool rs = Remote.IsRemote(s), rd = Remote.IsRemote(dest);
                     if (rs || rd)
                     {
                         if (rs && rd)
@@ -371,8 +371,8 @@ public static class Ops
                             target = policy switch
                             {
                                 Policy.Overwrite or Policy.Newer => direct,
-                                Policy.Skip => Sftp.Exists(direct) ? null : direct,
-                                _ => Sftp.UniqueRemote(dest, name),
+                                Policy.Skip => Remote.Exists(direct) ? null : direct,
+                                _ => Remote.UniqueRemote(dest, name),
                             };
                         }
                         if (target == null)
@@ -382,13 +382,13 @@ public static class Ops
                         }
                         try
                         {
-                            if (rs) Sftp.Download(s, target, cancel, n => pr.Advance(n, s));
-                            else Sftp.Upload(s, target, cancel, n => pr.Advance(n, s));
+                            if (rs) Remote.Download(s, target, cancel, n => pr.Advance(n, s));
+                            else Remote.Upload(s, target, cancel, n => pr.Advance(n, s));
                             if (kind == OpKind.Move)
                             {
                                 try
                                 {
-                                    if (rs) Sftp.RemoveAll(s);
+                                    if (rs) Remote.RemoveAll(s);
                                     else RemoveAny(s);
                                 }
                                 catch (Exception e)

@@ -67,7 +67,7 @@ public sealed class Tab
         Reload(null);
     }
 
-    public string Title => Sftp.Title(Path) ?? VPath.DisplayName(Path);
+    public string Title => Remote.Title(Path) ?? VPath.DisplayName(Path);
 
     public bool HasUp => Entries.Any(e => e.IsUp);
 
@@ -389,7 +389,7 @@ public sealed class Tab
 
     public string? Up()
     {
-        if (Sftp.IsRoot(Path)) return null;
+        if (Remote.IsRoot(Path)) return null;
         return VPath.Parent(Path) is { } p ? Go(p) : null;
     }
 

@@ -35,15 +35,15 @@ internal static class PreviewLoader
         var path = e.Path;
         try
         {
-            if (Sftp.IsRemote(path))
+            if (Remote.IsRemote(path))
             {
-                if (e.IsDir) return FolderSummary(Sftp.List(path));
+                if (e.IsDir) return FolderSummary(Remote.List(path));
                 if (ImageExts.Contains(e.Ext) && e.Size <= RemoteImageMax)
                 {
-                    var b = Sftp.ReadHead(path, RemoteImageMax);
+                    var b = Remote.ReadHead(path, RemoteImageMax);
                     return DecodeImage(() => new MemoryStream(b));
                 }
-                return BytesPreview(Sftp.ReadHead(path, TextBytes), e.Size);
+                return BytesPreview(Remote.ReadHead(path, TextBytes), e.Size);
             }
             if (Archive.Split(path) is { } a)
             {
