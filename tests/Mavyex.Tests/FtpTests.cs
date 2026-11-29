@@ -6,7 +6,15 @@ using Xunit;
 
 namespace Mavyex.Tests;
 
-/// <summary>Pure parts of the FTP support (URLs, virtual paths). Ftp.Sites is global: one test sets it.</summary>
+/// <summary>Tests that change the global Ftp.Sites run one after another (xunit runs collections in parallel).</summary>
+[CollectionDefinition(Name)]
+public sealed class FtpSitesCollection
+{
+    public const string Name = "Ftp.Sites";
+}
+
+/// <summary>Pure parts of the FTP support (URLs, virtual paths).</summary>
+[Collection(FtpSitesCollection.Name)]
 public sealed class FtpTests
 {
     [Fact]

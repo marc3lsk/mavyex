@@ -34,7 +34,7 @@ public sealed class GhostTests : IDisposable
         t.Reload(null); // the folder watcher got there first
         Assert.DoesNotContain(Shown(t), e => e.Path == victim);
 
-        t.NoteDeleted([victim], before);
+        t.NoteRemoved([victim], before);
         t.Reload(null);
         var ghost = Assert.Single(Shown(t), e => e.Path == victim);
         Assert.True(ghost.Gone);
@@ -53,7 +53,7 @@ public sealed class GhostTests : IDisposable
         var t = new Tab(root, false);
         var victim = Path.Combine(root, "other.md");
         File.Delete(victim);
-        t.NoteDeleted([victim]);
+        t.NoteRemoved([victim]);
         t.Reload(null);
         Assert.DoesNotContain(t.Entries, e => e.Path == victim);
     }

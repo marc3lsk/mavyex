@@ -182,8 +182,9 @@ Requires the .NET 10 SDK (the published exe needs the .NET 10 Desktop Runtime un
 .\dev.ps1                         # build + run (stops a running mavyex first)
 .\dev.ps1 -DataDir $env:TEMP\mv   # test instance with its own state, next to the installed one
 .\dev.ps1 -Watch                  # rebuild + restart on changes
-.elease.ps1                     # tests + single-file exe, setup exe and zip into .elease.elease.ps1 -SelfContained      # same, with the .NET runtime inside
-.ump-version.ps1                # 0.2.0 -> 0.2.1
+.\release.ps1                     # tests + single-file exe, setup exe and zip into .\release\
+.\release.ps1 -SelfContained      # same, with the .NET runtime inside
+.\bump-version.ps1                # 0.2.0 -> 0.2.1
 dotnet test mavyex.slnx
 ```
 

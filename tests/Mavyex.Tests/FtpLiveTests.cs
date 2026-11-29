@@ -12,6 +12,7 @@ namespace Mavyex.Tests;
 /// MAVYEX_FTP_TEST_USER=tester, MAVYEX_FTP_TEST_PASS=secret. Writes a temporary credential (removed afterwards) and
 /// works in a fresh folder on the server.
 /// </summary>
+[Collection(FtpSitesCollection.Name)]
 public sealed class FtpLiveTests
 {
     [Fact]

@@ -43,7 +43,7 @@ public sealed class Tab
     private string deepKey = "";
     /// <summary>Renamed results that stay listed although they no longer match the search.</summary>
     private readonly HashSet<string> kept = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Deleted results of this folder (not subfolder search ones, those live on in DeepRes), re-added as
+    /// <summary>Deleted / moved-away results of this folder (not subfolder search ones, those live on in DeepRes), re-added as
     /// struck-through ghosts by Reload while the same query is active.</summary>
     private readonly Dictionary<string, Entry> gone = new(StringComparer.OrdinalIgnoreCase);
     private string keptKey = "";
@@ -198,10 +198,10 @@ public sealed class Tab
     /// <summary>The list shows search results (a query in this folder or a subfolder search).</summary>
     public bool Searching => !Matcher.IsAll || DeepActive;
 
-    /// <summary>Items were deleted from mavyex: while searching, matching results (and subfolder results inside deleted
-    /// folders) stay listed, struck through, until the query / folder changes. <paramref name="before"/> = rows taken
-    /// before the delete started (a reload in between already dropped them).</summary>
-    public void NoteDeleted(IReadOnlyCollection<string> paths, IEnumerable<Entry>? before = null)
+    /// <summary>Items were deleted or moved away from mavyex: while searching, matching results (and subfolder results
+    /// inside removed folders) stay listed, struck through, until the query / folder changes. <paramref name="before"/> =
+    /// rows taken before the operation started (a reload in between already dropped them).</summary>
+    public void NoteRemoved(IReadOnlyCollection<string> paths, IEnumerable<Entry>? before = null)
     {
         if (!Searching || paths.Count == 0) return;
         foreach (var e in Entries.Concat(before ?? []))

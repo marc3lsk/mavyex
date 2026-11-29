@@ -23,6 +23,30 @@ public sealed class KeysTests
         Assert.Null(Actions.ParseShortcut("42"));
     }
 
+    /// <summary>Every label the app shows (palette, status bar) must parse back to the same key – the "keys" overrides
+    /// are written in the same notation.</summary>
+    [Fact]
+    public void LabelsRoundTrip()
+    {
+        Actions.ApplyOverrides(null);
+        foreach (var b in Actions.Bindings)
+        {
+            var label = Actions.ShortcutLabel(b.Action).Split(" / ");
+            Assert.Contains(label, l => Actions.ParseShortcut(l) == (b.Mods, b.Key));
+        }
+        foreach (var k in new[] { Key.Back, Key.Up, Key.Down, Key.Left, Key.Right, Key.PageUp, Key.PageDown, Key.Enter, Key.Delete, Key.Insert, Key.Escape, Key.D7, Key.F12, Key.Space, Key.Tab, Key.OemPlus })
+            Assert.Equal((ModifierKeys.Control, k), Actions.ParseShortcut(Actions.Label(ModifierKeys.Control, k)));
+        Assert.Equal("Ctrl+Alt+Shift+F1", Actions.Label(ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt, Key.F1));
+        Assert.Equal("Ctrl+1", Actions.Label(ModifierKeys.Control, Key.D1));
+        Assert.Equal("Ctrl+Shift+P", Actions.PrimaryShortcut(Act.Palette));
+        Assert.Equal("Ctrl+P", Actions.PrimaryShortcut(Act.FolderJump));
+        Assert.Null(Actions.PrimaryShortcut(Act.ThemeLight)); // no key
+        // aliases that are only accepted when parsing
+        Assert.Equal((ModifierKeys.None, Key.PageUp), Actions.ParseShortcut("PgUp"));
+        Assert.Equal((ModifierKeys.None, Key.Escape), Actions.ParseShortcut("esc"));
+        Assert.Equal((ModifierKeys.Alt, Key.Up), Actions.ParseShortcut("Alt+Up"));
+    }
+
     [Fact]
     public void ActNames()
     {

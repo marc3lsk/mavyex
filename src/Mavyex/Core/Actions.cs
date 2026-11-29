@@ -187,23 +187,7 @@ public static class Actions
                 case "alt": mods |= ModifierKeys.Alt; continue;
             }
             if (key != null) return null; // two non-modifier keys
-            key = t switch
-            {
-                "" => null,
-                "backspace" => Key.Back,
-                "del" => Key.Delete,
-                "ins" => Key.Insert,
-                "esc" => Key.Escape,
-                "arrowup" => Key.Up,
-                "arrowdown" => Key.Down,
-                "arrowleft" => Key.Left,
-                "arrowright" => Key.Right,
-                "pgup" => Key.PageUp,
-                "pgdn" => Key.PageDown,
-                _ when t.Length == 1 && char.IsAsciiDigit(t[0]) => Key.D0 + (t[0] - '0'),
-                _ when Enum.TryParse<Key>(raw, ignoreCase: true, out var k) && !int.TryParse(raw, out _) => k,
-                _ => null,
-            };
+            key = ParseKey(raw);
             if (key == null) return null;
         }
         return key is { } kk ? (mods, kk) : null;
@@ -281,29 +265,52 @@ public static class Actions
         ];
     }
 
-    private static string KeyName(Key k) => k switch
+    /// <summary>Display names that differ from the Key enum name; ParseShortcut accepts them too (one table for both
+    /// directions). Key.Next / Prior / Return are the same values as PageDown / PageUp / Enter.</summary>
+    private static readonly (Key Key, string Name)[] KeyNames =
+    [
+        (Key.Back, "Backspace"), (Key.Up, "ArrowUp"), (Key.Down, "ArrowDown"), (Key.Left, "ArrowLeft"),
+        (Key.Right, "ArrowRight"), (Key.PageDown, "PageDown"), (Key.PageUp, "PageUp"), (Key.Enter, "Enter"),
+    ];
+
+    /// <summary>Extra spellings accepted when parsing only.</summary>
+    private static readonly Dictionary<string, Key> KeyAliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        Key.Back => "Backspace",
-        Key.Up => "ArrowUp",
-        Key.Down => "ArrowDown",
-        Key.Left => "ArrowLeft",
-        Key.Right => "ArrowRight",
-        Key.Next => "PageDown",
-        Key.Prior => "PageUp",
-        Key.Return => "Enter",
-        _ => k.ToString(),
+        ["Del"] = Key.Delete, ["Ins"] = Key.Insert, ["Esc"] = Key.Escape, ["PgUp"] = Key.PageUp, ["PgDn"] = Key.PageDown,
     };
+
+    private static string KeyName(Key k) =>
+        k is >= Key.D0 and <= Key.D9 ? ((char)('0' + (k - Key.D0))).ToString()
+        : KeyNames.FirstOrDefault(x => x.Key == k).Name ?? k.ToString();
+
+    /// <summary>Key token of a shortcut ("P", "F5", "Backspace", "Del", "1") → key, or null.</summary>
+    private static Key? ParseKey(string t)
+    {
+        if (t.Length == 0) return null;
+        if (t.Length == 1 && char.IsAsciiDigit(t[0])) return Key.D0 + (t[0] - '0');
+        foreach (var (k, n) in KeyNames)
+            if (n.Equals(t, StringComparison.OrdinalIgnoreCase)) return k;
+        if (KeyAliases.TryGetValue(t, out var a)) return a;
+        // Enum.TryParse also accepts numbers ("42") – not a key name
+        return !int.TryParse(t, out _) && Enum.TryParse<Key>(t, ignoreCase: true, out var e) && Enum.IsDefined(e) ? e : null;
+    }
+
+    /// <summary>"Ctrl+Alt+Shift+Key" – the notation of the palette, status bar and the "keys" setting.</summary>
+    public static string Label(ModifierKeys mods, Key key)
+    {
+        var s = "";
+        if (mods.HasFlag(ModifierKeys.Control)) s += "Ctrl+";
+        if (mods.HasFlag(ModifierKeys.Alt)) s += "Alt+";
+        if (mods.HasFlag(ModifierKeys.Shift)) s += "Shift+";
+        return s + KeyName(key);
+    }
+
+    /// <summary>The first shortcut of an action ("Ctrl+Shift+P"), or null when it has none.</summary>
+    public static string? PrimaryShortcut(Act a) => ShortcutLabel(a).Split(" / ")[0] is { Length: > 0 } s ? s : null;
 
     public static string ShortcutLabel(Act a)
     {
-        var labels = Bindings.Where(b => b.Action == a).Select(b =>
-        {
-            var s = "";
-            if (b.Mods.HasFlag(ModifierKeys.Control)) s += "Ctrl+";
-            if (b.Mods.HasFlag(ModifierKeys.Alt)) s += "Alt+";
-            if (b.Mods.HasFlag(ModifierKeys.Shift)) s += "Shift+";
-            return s + KeyName(b.Key);
-        }).ToList();
+        var labels = Bindings.Where(b => b.Action == a).Select(b => Label(b.Mods, b.Key)).ToList();
         // fixed extras handled outside the table
         switch (a)
         {

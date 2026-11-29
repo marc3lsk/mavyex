@@ -34,10 +34,7 @@ public sealed partial class MainWindow : Window
     private (List<string> Paths, bool Cut)? clipboard;
     private string status = Actions.OverrideErrors.Count > 0
         ? "Keyboard shortcuts in state.json (\"keys\"): " + string.Join("; ", Actions.OverrideErrors)
-        : $"Ready — {FirstShortcut(Act.Palette) ?? "the Palette chip"} opens the command palette";
-
-    private static string? FirstShortcut(Act a) =>
-        Actions.ShortcutLabel(a).Split(" / ")[0] is { Length: > 0 } s ? s : null;
+        : $"Ready — {Actions.PrimaryShortcut(Act.Palette) ?? "the Palette chip"} opens the command palette";
     private readonly List<(int Pi, string Path)> closedTabs = [];
     private readonly HashSet<string> archSkip = [];
     private readonly List<RemoteEdit> remoteEdits = [];
@@ -130,7 +127,8 @@ public sealed partial class MainWindow : Window
         {
             ticker.Start();
             Render();
-            FocusList();        };
+            FocusList();
+        };
     }
 
     private void MakePane(int idx, string defaultPath)
@@ -378,7 +376,7 @@ public sealed partial class MainWindow : Window
         foreach (var (label, a) in new[]
         {
             ("F2 Rename", Act.Rename), ("F4 Edit", Act.EditFile), ("F5 Copy", Act.Copy), ("F6 Move", Act.Move),
-            ("F7 New folder", Act.NewFolder), ("F8 Delete", Act.Delete), ($"Theme: {ThemeLabel(Store.Theme)}", Act.ThemeCycle), ($"{FirstShortcut(Act.Palette)} Palette".TrimStart(), Act.Palette),
+            ("F7 New folder", Act.NewFolder), ("F8 Delete", Act.Delete), ($"Theme: {ThemeLabel(Store.Theme)}", Act.ThemeCycle), ($"{Actions.PrimaryShortcut(Act.Palette)} Palette".TrimStart(), Act.Palette),
         })
         {
             var c = new Chip(label);
@@ -608,7 +606,7 @@ public sealed partial class MainWindow : Window
         var job = Ops.SpawnWith(kind, srcs, dest, policies);
         job.Completed += _ => Dispatcher.BeginInvoke(() =>
         {
-            if (removes) NoteDeleted(job, srcs, rows, kind == OpKind.Move ? policies : null);
+            if (removes) NoteRemoved(job, srcs, rows, kind == OpKind.Move ? policies : null);
             PollJobs();
             Render();
         });
@@ -619,13 +617,13 @@ public sealed partial class MainWindow : Window
     /// <summary>Deleted or moved-away items stay in search results, struck through. Local paths are checked (a cancelled /
     /// failed job, or a move that skipped a conflict, leaves some in place); archive and remote items count as gone when
     /// the job succeeded – for a move, unless their conflict was resolved by skipping (<paramref name="movePolicies"/>).</summary>
-    private void NoteDeleted(Job job, List<string> srcs, List<Entry> rows, Dictionary<string, Policy>? movePolicies = null)
+    private void NoteRemoved(Job job, List<string> srcs, List<Entry> rows, Dictionary<string, Policy>? movePolicies = null)
     {
         bool MaybeKept(string p) => movePolicies != null && movePolicies.TryGetValue(p, out var pol) && pol is Policy.Skip or Policy.Newer;
-        var deleted = srcs.Where(p => Remote.IsRemote(p) || Archive.Split(p) is not null
+        var removed = srcs.Where(p => Remote.IsRemote(p) || Archive.Split(p) is not null
             ? job.State == JobState.Done && !MaybeKept(p)
             : !File.Exists(p) && !Directory.Exists(p)).ToList();
-        foreach (var t in Panes.SelectMany(p => p.Tabs)) t.NoteDeleted(deleted, rows);
+        foreach (var t in Panes.SelectMany(p => p.Tabs)) t.NoteRemoved(removed, rows);
     }
 
     private readonly HashSet<long> reported = [];

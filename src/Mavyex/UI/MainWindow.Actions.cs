@@ -148,21 +148,17 @@ public sealed partial class MainWindow
                 else Navigate(pi, Ftp.Prefix);
                 break;
             case Act.FtpSettings:
-                dialog = new FtpDialog
+            {
+                var fd = new FtpDialog { Rows = FtpSettings.Edit(Store.FtpSites, WindowsCredentialStore.Instance) };
+                if (fd.Rows.Count == 0)
                 {
-                    Rows = Store.FtpSites.Select(s => new FtpRow
-                    {
-                        Name = s.Name, Url = s.Url, User = s.User, OrigName = s.Name,
-                        HasPassword = Native.Credentials.Exists(Native.Credentials.FtpTarget(s.Name)),
-                    }).ToList(),
-                };
-                if (((FtpDialog)dialog).Rows.Count == 0)
-                {
-                    ((FtpDialog)dialog).Rows.Add(new FtpRow { Url = "ftp://" });
-                    ((FtpDialog)dialog).FocusRow = 0;
+                    fd.Rows.Add(new FtpSiteEdit { Url = "ftp://" });
+                    fd.FocusRow = 0;
                 }
+                dialog = fd;
                 OpenDialog();
                 break;
+            }
             case Act.QuickLook: preview = !preview; break;
             case Act.TextCompare: TextCompare(); break;
             case Act.ViewCycle:
@@ -582,7 +578,7 @@ public sealed partial class MainWindow
 
     private void LaunchEditor(string file)
     {
-        var settings = $"{Actions.ShortcutLabel(Act.Palette).Split(" / ")[0]} → \"Settings: editor for F4\"";
+        var settings = $"{Actions.PrimaryShortcut(Act.Palette) ?? "palette"} → \"Settings: editor for F4\"";
         var cmd = Editor.CommandFor(Store.EditorProgram, Store.EditorArgs, Store.EditorOverrides, file, Editor.LooksText(file));
         try
         {

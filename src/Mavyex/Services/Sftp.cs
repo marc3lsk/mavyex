@@ -1,5 +1,4 @@
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -314,29 +313,16 @@ public static class Sftp
 
     // ------------------------------------------------------------------ connect progress (shown by the UI)
 
-    private static readonly Dictionary<string, (string Label, string Phase, DateTime Since)> _connecting = new();
+    private static readonly ConnectProgress _connecting = new(StringComparer.Ordinal);
 
     /// <summary>Connections being opened right now: (label, phase, started). Thread-safe snapshot for the UI.</summary>
-    public static List<(string Label, string Phase, DateTime Since)> ConnectingNow()
-    {
-        lock (_connecting) return _connecting.Values.ToList();
-    }
+    public static List<(string Label, string Phase, DateTime Since)> ConnectingNow() => _connecting.Snapshot();
 
     /// <summary>The phase of a connection being opened to the server of path p, or null.</summary>
-    public static (string Label, string Phase, DateTime Since)? ConnectingTo(string p)
-    {
-        if (Parse(p) is not { } l) return null;
-        lock (_connecting) return _connecting.TryGetValue(l.Key, out var v) ? v : null;
-    }
+    public static (string Label, string Phase, DateTime Since)? ConnectingTo(string p) =>
+        Parse(p) is { } l ? _connecting.Get(l.Key) : null;
 
-    private static void Phase(Loc l, string? phase)
-    {
-        lock (_connecting)
-        {
-            if (phase == null) _connecting.Remove(l.Key);
-            else _connecting[l.Key] = (LabelOf(l), phase, _connecting.TryGetValue(l.Key, out var old) ? old.Since : DateTime.Now);
-        }
-    }
+    private static void Phase(Loc l, string? phase) => _connecting.Set(l.Key, LabelOf(l), phase);
 
     private static Conn Connect(Loc l)
     {
@@ -471,8 +457,7 @@ public static class Sftp
     // ---------------------------------------------------------------- listing
 
     // SSH.NET leaves the time at DateTime.MinValue when the server sent none (Rust: mtime None).
-    private static DateTime? ToTime(DateTime t) =>
-        t == DateTime.MinValue ? null : DateTime.SpecifyKind(t.Kind == DateTimeKind.Local ? t.ToUniversalTime() : t, DateTimeKind.Utc);
+    private static DateTime? ToTime(DateTime t) => RemoteCommon.ToTime(t);
 
     /// <summary>Known connections (from favorites and recent folders) shown at "sftp:".</summary>
     private static List<Loc> KnownConnections(Store st)
@@ -487,16 +472,8 @@ public static class Sftp
         return seen;
     }
 
-    private static Entry MakeEntry(string name, string path, bool isDir, long size, DateTime? modified)
-    {
-        // Rust: name.rsplit_once('.') – ".bashrc" has the extension "bashrc"
-        int dot = name.LastIndexOf('.');
-        var ext = isDir || dot < 0 ? "" : name[(dot + 1)..].ToLowerInvariant();
-        return new Entry
-        {
-            Name = name, Path = path, IsDir = isDir, Size = size, Modified = modified, Hidden = name.StartsWith('.'), Ext = ext,
-        };
-    }
+    private static Entry MakeEntry(string name, string path, bool isDir, long size, DateTime? modified) =>
+        RemoteCommon.MakeEntry(name, path, isDir, size, modified);
 
     /// <summary>The "sftp:" listing: one folder per known connection.</summary>
     internal static List<Entry> RootEntries(Store st) =>
@@ -964,15 +941,6 @@ public static class Sftp
     }
 
     /// <summary>Downloads to a temp file (to open / edit it) and returns its path.</summary>
-    public static string FetchTemp(string p)
-    {
-        // a stable per-path folder (Rust: DefaultHasher), so re-opening the same file reuses it
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(p)), 0, 8);
-        var dir = Path.Combine(Path.GetTempPath(), "mavyex-sftp", hash);
-        Directory.CreateDirectory(dir);
-        var name = VPath.FileName(p) ?? throw new IOException("no file name");
-        var target = Path.Combine(dir, name);
-        Download(p, target, CancellationToken.None, _ => { });
-        return target;
-    }
+    public static string FetchTemp(string p) =>
+        RemoteCommon.FetchTemp(p, "mavyex-sftp", (remote, local) => Download(remote, local, CancellationToken.None, _ => { }));
 }

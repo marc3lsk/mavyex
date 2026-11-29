@@ -1,7 +1,5 @@
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text;
 using FluentFTP;
 using FluentFTP.Exceptions;
 using Mavyex.Core;
@@ -170,38 +168,22 @@ public static class Ftp
 
     // ------------------------------------------------------------- connections
 
-    private sealed class Pool
-    {
-        public readonly Stack<FtpClient> Idle = new();
-        public int Generation;
-    }
-
+    // Idle connections per server name. DisconnectAll bumps the generation: connections handed out before that are
+    // closed when they come back instead of returning to the pool (their settings may have changed).
     private static readonly object PoolLock = new();
-    private static readonly Dictionary<string, Pool> Pools = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Stack<FtpClient>> Idle = new(StringComparer.OrdinalIgnoreCase);
     private static int _generation;
+    private const int MaxIdle = 4;
 
-    private static readonly Dictionary<string, (string Label, string Phase, DateTime Since)> _connecting = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConnectProgress _connecting = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Connections being opened right now: (label, phase, started). Thread-safe snapshot for the UI.</summary>
-    public static List<(string Label, string Phase, DateTime Since)> ConnectingNow()
-    {
-        lock (_connecting) return _connecting.Values.ToList();
-    }
+    public static List<(string Label, string Phase, DateTime Since)> ConnectingNow() => _connecting.Snapshot();
 
-    public static (string Label, string Phase, DateTime Since)? ConnectingTo(string p)
-    {
-        if (Split(p) is not { } x) return null;
-        lock (_connecting) return _connecting.TryGetValue(x.Name, out var v) ? v : null;
-    }
+    public static (string Label, string Phase, DateTime Since)? ConnectingTo(string p) =>
+        Split(p) is { } x ? _connecting.Get(x.Name) : null;
 
-    private static void Phase(string name, string? phase)
-    {
-        lock (_connecting)
-        {
-            if (phase == null) _connecting.Remove(name);
-            else _connecting[name] = (name, phase, _connecting.TryGetValue(name, out var old) ? old.Since : DateTime.Now);
-        }
-    }
+    private static void Phase(string name, string? phase) => _connecting.Set(name, name, phase);
 
     private static FtpClient Connect(FtpSite site)
     {
@@ -242,34 +224,53 @@ public static class Ftp
         }
     }
 
+    /// <summary>An idle connection of the server, else a new one (connected outside the lock: other operations and
+    /// servers stay usable meanwhile).</summary>
     private static (FtpClient Client, int Generation) Acquire(FtpSite site)
     {
-        lock (PoolLock)
+        int gen;
+        var stale = new List<FtpClient>();
+        try
         {
-            if (!Pools.TryGetValue(site.Name, out var pool)) Pools[site.Name] = pool = new Pool { Generation = _generation };
-            while (pool.Idle.Count > 0)
+            lock (PoolLock)
             {
-                var c = pool.Idle.Pop();
-                if (c.IsConnected) return (c, pool.Generation);
-                c.Dispose();
+                gen = _generation;
+                if (Idle.TryGetValue(site.Name, out var idle))
+                    while (idle.Count > 0)
+                    {
+                        var c = idle.Pop();
+                        if (c.IsConnected) return (c, gen);
+                        stale.Add(c);
+                    }
             }
-            int gen = pool.Generation;
-            Monitor.Exit(PoolLock);
-            try { return (Connect(site), gen); } // outside the lock: other servers stay usable meanwhile
-            finally { Monitor.Enter(PoolLock); }
         }
+        finally
+        {
+            foreach (var c in stale) Dispose(c);
+        }
+        return (Connect(site), gen);
     }
 
+    /// <summary>Returns a connection to the pool, or closes it (broken, settings changed since, pool full).</summary>
     private static void Release(FtpSite site, FtpClient c, int gen, bool healthy)
     {
         lock (PoolLock)
         {
-            if (healthy && c.IsConnected && Pools.TryGetValue(site.Name, out var pool) && pool.Generation == gen && pool.Idle.Count < 4)
+            if (healthy && gen == _generation && c.IsConnected)
             {
-                pool.Idle.Push(c);
-                return;
+                if (!Idle.TryGetValue(site.Name, out var idle)) Idle[site.Name] = idle = new Stack<FtpClient>();
+                if (idle.Count < MaxIdle)
+                {
+                    idle.Push(c);
+                    return;
+                }
             }
         }
+        Dispose(c);
+    }
+
+    private static void Dispose(FtpClient c)
+    {
         try { c.Dispose(); } catch { }
     }
 
@@ -280,13 +281,10 @@ public static class Ftp
         lock (PoolLock)
         {
             _generation++;
-            idle = Pools.Values.SelectMany(p => p.Idle).ToList();
-            Pools.Clear();
+            idle = Idle.Values.SelectMany(s => s).ToList();
+            Idle.Clear();
         }
-        foreach (var c in idle)
-        {
-            try { c.Dispose(); } catch { }
-        }
+        foreach (var c in idle) Dispose(c);
     }
 
     private static bool LooksDead(FtpClient c, Exception e)
@@ -331,14 +329,10 @@ public static class Ftp
 
     // ---------------------------------------------------------------- listing
 
-    private static DateTime? ToTime(DateTime t) =>
-        t == DateTime.MinValue ? null : DateTime.SpecifyKind(t.Kind == DateTimeKind.Local ? t.ToUniversalTime() : t, DateTimeKind.Utc);
+    private static DateTime? ToTime(DateTime t) => RemoteCommon.ToTime(t);
 
-    private static Entry MakeEntry(string name, string path, bool isDir, long size, DateTime? modified) => new()
-    {
-        Name = name, Path = path, IsDir = isDir, Size = Math.Max(0, size), Modified = modified, Hidden = name.StartsWith('.'),
-        Ext = Entry.ExtOf(name, isDir),
-    };
+    private static Entry MakeEntry(string name, string path, bool isDir, long size, DateTime? modified) =>
+        RemoteCommon.MakeEntry(name, path, isDir, size, modified);
 
     /// <summary>The "ftp:" listing: one folder per configured server (opening at its URL's start folder).</summary>
     internal static List<Entry> RootEntries() =>
@@ -585,14 +579,6 @@ public static class Ftp
     });
 
     /// <summary>Downloads to a temp file (to open / edit it) and returns its path.</summary>
-    public static string FetchTemp(string p)
-    {
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(p)), 0, 8);
-        var dir = Path.Combine(Path.GetTempPath(), "mavyex-ftp", hash);
-        Directory.CreateDirectory(dir);
-        var name = VPath.FileName(p) ?? throw new IOException("no file name");
-        var target = Path.Combine(dir, name);
-        Download(p, target, CancellationToken.None, _ => { });
-        return target;
-    }
+    public static string FetchTemp(string p) =>
+        RemoteCommon.FetchTemp(p, "mavyex-ftp", (remote, local) => Download(remote, local, CancellationToken.None, _ => { }));
 }

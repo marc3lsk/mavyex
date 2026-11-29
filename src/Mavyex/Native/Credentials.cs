@@ -84,8 +84,6 @@ public static class Credentials
         }
     }
 
-    public static bool Exists(string target) => Read(target) != null;
-
     public static void Delete(string target)
     {
         if (!CredDelete(target, CRED_TYPE_GENERIC, 0) && Marshal.GetLastWin32Error() != ERROR_NOT_FOUND)
