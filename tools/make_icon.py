@@ -2,7 +2,7 @@
 with two white bars – "two panes", the right one dimmer). Run:  python -I tools/make_icon.py"""
 import os, struct, zlib
 
-BG = (76, 139, 245)
+BG = (30, 84, 196)  # darker than the UI accent (76, 139, 245): stands out on a light taskbar too
 SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
 SS = 4
 
