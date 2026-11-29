@@ -54,7 +54,7 @@ public static class RowPaint
     public static Color TextColor(RowContext ctx, Entry e, bool isCursor, bool selected, bool dropTarget, out Diff? diff)
     {
         var col = selected ? Paint.SelectedText : Paint.Fg;
-        if (e.Hidden || (ctx.Cut?.Contains(e.Path) ?? false)) col = Paint.Mul(col, 0.55);
+        if (e.Hidden || e.Gone || (ctx.Cut?.Contains(e.Path) ?? false)) col = Paint.Mul(col, 0.55);
         bool onAccent = Paint.Dark && isCursor && ctx.IsActive && !dropTarget;
         if (onAccent && !selected) col = Colors.White;
         diff = null;
@@ -64,6 +64,14 @@ public static class RowPaint
             if (!selected && !onAccent) col = d.Style(Paint.Dark).Color;
         }
         return col;
+    }
+
+    /// <summary>Deleted search results are struck through, renamed ones in italics.</summary>
+    public static FormattedText NameStyle(FormattedText ft, Entry e)
+    {
+        if (e.Gone) ft.SetTextDecorations(TextDecorations.Strikethrough);
+        else if (e.Renamed) ft.SetFontStyle(FontStyles.Italic);
+        return ft;
     }
 }
 
@@ -116,7 +124,7 @@ public sealed class FileRow : FrameworkElement
         {
             double nameX = cName.Left + 26;
             dc.PushClip(new RectangleGeometry(cName));
-            var ft = Paint.Text(e.Name, fs, col, this);
+            var ft = RowPaint.NameStyle(Paint.Text(e.Name, fs, col, this), e);
             double top = cy - ft.Height / 2;
             if (tab.Filter.Length > 0 && !(tab.Search.Content && e.Deep))
             {
@@ -125,8 +133,8 @@ public sealed class FileRow : FrameworkElement
                 {
                     int s = Math.Clamp(a, 0, e.Name.Length), t = Math.Clamp(b, s, e.Name.Length);
                     if (t <= s) continue;
-                    double x0 = s == 0 ? 0 : Paint.Text(e.Name[..s], fs, col, this).WidthIncludingTrailingWhitespace;
-                    double x1 = Paint.Text(e.Name[..t], fs, col, this).WidthIncludingTrailingWhitespace;
+                    double x0 = s == 0 ? 0 : RowPaint.NameStyle(Paint.Text(e.Name[..s], fs, col, this), e).WidthIncludingTrailingWhitespace;
+                    double x1 = RowPaint.NameStyle(Paint.Text(e.Name[..t], fs, col, this), e).WidthIncludingTrailingWhitespace;
                     dc.DrawRoundedRectangle(Paint.B(hl), null, new Rect(nameX + x0 - 1, top, x1 - x0 + 2, ft.Height), 2, 2);
                 }
             }
@@ -243,7 +251,7 @@ public sealed class GridRow : FrameworkElement
             if (Paint.Dark && isCursor && ctx.IsActive && !dropTarget && !selected) col = Colors.White;
             if (ctx.EditingPath != null && VPath.Same(ctx.EditingPath, e.Path)) continue;
             var nameRect = new Rect(rect.X + 3, rect.Y + 80, Math.Max(1, rect.Width - 6), Math.Max(1, rect.Height - 82));
-            var ft = Paint.Text(e.Name, 12.5, col, this);
+            var ft = RowPaint.NameStyle(Paint.Text(e.Name, 12.5, col, this), e);
             ft.MaxTextWidth = nameRect.Width;
             ft.MaxTextHeight = nameRect.Height;
             ft.TextAlignment = TextAlignment.Center;

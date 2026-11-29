@@ -49,6 +49,16 @@ public sealed class Cols
     public bool Date { get; set; } = true;
 }
 
+/// <summary>F4 override: files with one of <see cref="Exts"/> ("md, txt" / "*.md") open in <see cref="Program"/>.</summary>
+public sealed class EditorRule
+{
+    public string Exts { get; set; } = "";
+    /// <summary>Executable (full path or a name on PATH, e.g. <c>code</c>).</summary>
+    public string Program { get; set; } = "";
+    /// <summary>Argument template with {file} {dir} {line}; empty = just the file.</summary>
+    public string Args { get; set; } = "";
+}
+
 /// <summary>Remembered window placement (outer position, inner size), in device-independent pixels.</summary>
 public sealed class WinGeom
 {
@@ -76,10 +86,18 @@ public sealed class Store
 {
     /// <summary>SFTP connection aliases: user@host:port -> short name.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
-    /// <summary>F4 editor command (empty = Notepad); see Editor.</summary>
-    public string Editor { get; set; } = "";
-    /// <summary>Per-extension editor rules, one "ext1,ext2 = command" per line.</summary>
-    public string EditorRules { get; set; } = "";
+    /// <summary>F4 program for all text files (empty = Notepad); see Services.Editor.</summary>
+    public string EditorProgram { get; set; } = "";
+    /// <summary>Arguments for <see cref="EditorProgram"/> ({file} {dir} {line}; empty = just the file).</summary>
+    public string EditorArgs { get; set; } = "";
+    /// <summary>Per-extension programs, checked before the text-file program (first match wins).</summary>
+    public List<EditorRule> EditorOverrides { get; set; } = [];
+    /// <summary>Legacy (≤ 0.2.x): one command template; migrated by Editor.Migrate and then dropped.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Editor { get; set; }
+    /// <summary>Legacy (≤ 0.2.x): "ext1,ext2 = command" lines; migrated by Editor.Migrate and then dropped.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EditorRules { get; set; }
     /// <summary>Theme of the text-compare window (null = same as the main window).</summary>
     public bool? DiffDark { get; set; }
     public ViewMode View { get; set; }
@@ -95,12 +113,16 @@ public sealed class Store
     public List<PaneSession> Panes { get; set; } = [];
     public int ActivePane { get; set; }
     public bool ShowHidden { get; set; }
+    /// <summary>Keyboard shortcut overrides: action name (snake_case) → "Ctrl+Shift+P, F1"; see Actions.ApplyOverrides.</summary>
+    public Dictionary<string, string> Keys { get; set; } = [];
 
     public static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
+        // a local file people edit by hand: keep "+" (Ctrl+P, Notepad++), "&", "'" and non-ASCII readable
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new JsonStringEnumConverter() },
     };
 
@@ -128,6 +150,7 @@ public sealed class Store
         {
             var st = JsonSerializer.Deserialize<Store>(File.ReadAllText(FilePath()), Json) ?? new Store();
             st.MergeCaseDuplicates();
+            Services.Editor.Migrate(st);
             return st;
         }
         catch

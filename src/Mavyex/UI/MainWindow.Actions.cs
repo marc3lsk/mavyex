@@ -25,8 +25,8 @@ public sealed partial class MainWindow
         var tab = CurTab;
         switch (a)
         {
-            case Act.Palette: OpenPalette(false); break;
-            case Act.FolderJump: OpenPalette(true); break;
+            case Act.Palette: OpenPalette(commands: true); break;
+            case Act.FolderJump: OpenPalette(commands: false); break;
             case Act.SwitchPane: ActivePane = Other; break;
             case Act.SwapPanes:
             {
@@ -263,7 +263,12 @@ public sealed partial class MainWindow
                 break;
             }
             case Act.EditorSettings:
-                dialog = new EditorDialog { Cmd = Store.Editor, Rules = Store.EditorRules };
+                dialog = new EditorDialog
+                {
+                    Program = Store.EditorProgram,
+                    Args = Store.EditorArgs,
+                    Rules = Store.EditorOverrides.Select(r => new EditorRule { Exts = r.Exts, Program = r.Program, Args = r.Args }).ToList(),
+                };
                 OpenDialog();
                 break;
             case Act.ClipCopy:
@@ -557,15 +562,21 @@ public sealed partial class MainWindow
 
     private void LaunchEditor(string file)
     {
-        var cmd = Editor.CommandFor(Store.Editor, Store.EditorRules, file);
+        var settings = $"{Actions.ShortcutLabel(Act.Palette).Split(" / ")[0]} → \"Settings: editor for F4\"";
+        var cmd = Editor.CommandFor(Store.EditorProgram, Store.EditorArgs, Store.EditorOverrides, file, Editor.LooksText(file));
         try
         {
-            Editor.Launch(cmd, file);
+            if (cmd != null) Editor.Launch(cmd, file);
+            else if (!Editor.TryShellEdit(file))
+            {
+                Say($"{VPath.FileName(file)} is not a text file and Windows has no editor for it – add an override in {settings}");
+                return;
+            }
             Say($"Editing {VPath.FileName(file)}");
         }
         catch (Exception e)
         {
-            Say($"⚠ {e.Message} – set the editor with Ctrl+P → \"Settings: editor\"");
+            Say($"⚠ {e.Message} – set the editor in {settings}");
         }
     }
 

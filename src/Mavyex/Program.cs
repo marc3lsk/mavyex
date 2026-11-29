@@ -45,6 +45,7 @@ public static class Program
         });
         var store = Store.Load();
         Theme.Apply(store.Theme);
+        Actions.ApplyOverrides(store.Keys);
         var main = new MainWindow(store, args.FirstOrDefault());
         app.MainWindow = main;
         SingleInstance.Listen(p => app.Dispatcher.BeginInvoke(() => main.HandleExternalOpen(p)));

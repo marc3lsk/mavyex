@@ -19,6 +19,10 @@ public sealed class Entry
     public string Snippet { get; set; } = "";
     /// <summary>Lower-case extension without dot ("" for folders).</summary>
     public string Ext { get; set; } = "";
+    /// <summary>A search result deleted from mavyex: stays listed (struck through) until the query / folder changes.</summary>
+    public bool Gone { get; set; }
+    /// <summary>A search result renamed from mavyex (drawn in italics); set by Tab.RebuildView.</summary>
+    public bool Renamed { get; set; }
 
     public Entry Clone() => (Entry)MemberwiseClone();
 

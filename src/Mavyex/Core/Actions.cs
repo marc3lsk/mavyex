@@ -38,7 +38,7 @@ public static class Actions
     public static string Name(Act a) => a switch
     {
         Act.Palette => "Command palette",
-        Act.FolderJump => "Jump to folder (favorites, frequent, recent)",
+        Act.FolderJump => "Go to folder / path (favorites, frequent, recent)",
         Act.SwitchPane => "Switch active pane",
         Act.SwapPanes => "Swap left and right panes",
         Act.MirrorToOther => "Open this folder in the other pane",
@@ -118,17 +118,103 @@ public static class Actions
         _ => a.ToString(),
     };
 
-    /// <summary>Total Commander + Explorer hybrid. More specific modifier combos come first because the first match
-    /// consumes the key.</summary>
-    public static readonly IReadOnlyList<Binding> Bindings = Build();
+    /// <summary>Total Commander + Explorer hybrid, with the user's overrides (<see cref="ApplyOverrides"/>) on top.
+    /// Lookup matches modifiers exactly; the first matching entry wins.</summary>
+    public static IReadOnlyList<Binding> Bindings { get; private set; } = Defaults();
 
-    private static List<Binding> Build()
+    /// <summary>Errors from the last <see cref="ApplyOverrides"/> (unknown action / unparsable key), for the status bar.</summary>
+    public static List<string> OverrideErrors { get; } = [];
+
+    /// <summary>
+    /// <c>"keys"</c> in state.json: action name (snake_case, e.g. <c>palette</c>, <c>folder_jump</c>) → shortcuts
+    /// separated by commas (<c>"Ctrl+Shift+P, F1"</c>); an empty string unbinds the action. An overridden action loses
+    /// its default keys, and a default binding of another action on the same key is dropped so the user's key wins.
+    /// </summary>
+    public static void ApplyOverrides(IReadOnlyDictionary<string, string>? overrides)
+    {
+        OverrideErrors.Clear();
+        var defaults = Defaults();
+        if (overrides is not { Count: > 0 })
+        {
+            Bindings = defaults;
+            return;
+        }
+        var user = new List<Binding>();
+        var overridden = new HashSet<Act>();
+        foreach (var (name, keys) in overrides)
+        {
+            if (ParseActName(name) is not { } act)
+            {
+                OverrideErrors.Add($"unknown action \"{name}\"");
+                continue;
+            }
+            var parts = (keys ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            int ok = 0;
+            foreach (var part in parts)
+            {
+                if (ParseShortcut(part) is { } k) { user.Add(new Binding(k.Mods, k.Key, act)); ok++; }
+                else OverrideErrors.Add($"bad shortcut \"{part}\" for {name}");
+            }
+            // "" unbinds; only unparsable keys keep the defaults instead of leaving the action without a shortcut
+            if (parts.Length == 0 || ok > 0) overridden.Add(act);
+        }
+        Bindings = [.. user, .. defaults.Where(d => !overridden.Contains(d.Action) && !user.Any(u => u.Mods == d.Mods && u.Key == d.Key))];
+    }
+
+    /// <summary>snake_case name of an action as used in state.json (<c>FolderJump</c> → <c>folder_jump</c>).</summary>
+    public static string ActName(Act a) => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(a.ToString());
+
+    public static Act? ParseActName(string name)
+    {
+        var flat = name.Replace("_", "").Replace("-", "").Trim();
+        return Enum.TryParse<Act>(flat, ignoreCase: true, out var a) && Enum.IsDefined(a) ? a : null;
+    }
+
+    /// <summary>"Ctrl+Shift+P", "Alt+Enter", "F1", "Ctrl+1", "Shift+Del" → modifiers + key (null if unparsable).</summary>
+    public static (ModifierKeys Mods, Key Key)? ParseShortcut(string s)
+    {
+        var mods = ModifierKeys.None;
+        Key? key = null;
+        foreach (var raw in s.Split('+', StringSplitOptions.TrimEntries))
+        {
+            var t = raw.ToLowerInvariant();
+            switch (t)
+            {
+                case "ctrl" or "control": mods |= ModifierKeys.Control; continue;
+                case "shift": mods |= ModifierKeys.Shift; continue;
+                case "alt": mods |= ModifierKeys.Alt; continue;
+            }
+            if (key != null) return null; // two non-modifier keys
+            key = t switch
+            {
+                "" => null,
+                "backspace" => Key.Back,
+                "del" => Key.Delete,
+                "ins" => Key.Insert,
+                "esc" => Key.Escape,
+                "arrowup" => Key.Up,
+                "arrowdown" => Key.Down,
+                "arrowleft" => Key.Left,
+                "arrowright" => Key.Right,
+                "pgup" => Key.PageUp,
+                "pgdn" => Key.PageDown,
+                _ when t.Length == 1 && char.IsAsciiDigit(t[0]) => Key.D0 + (t[0] - '0'),
+                _ when Enum.TryParse<Key>(raw, ignoreCase: true, out var k) && !int.TryParse(raw, out _) => k,
+                _ => null,
+            };
+            if (key == null) return null;
+        }
+        return key is { } kk ? (mods, kk) : null;
+    }
+
+    private static List<Binding> Defaults()
     {
         const ModifierKeys n = ModifierKeys.None, c = ModifierKeys.Control, s = ModifierKeys.Shift, a = ModifierKeys.Alt;
         const ModifierKeys cs = c | s, al = a | s;
         static Binding B(ModifierKeys m, Key k, Act x) => new(m, k, x);
         return
         [
+            B(cs, Key.P, Act.Palette),
             B(cs, Key.D, Act.TextCompare),
             B(cs, Key.T, Act.ReopenTab),
             B(cs, Key.Tab, Act.PrevTab),
@@ -138,7 +224,7 @@ public static class Actions
             B(cs, Key.N, Act.NewFolder),
             B(cs, Key.A, Act.SelectNone),
             B(cs, Key.L, Act.ThemeCycle),
-            B(c, Key.P, Act.Palette),
+            B(c, Key.P, Act.FolderJump),
             B(c, Key.D, Act.FolderJump),
             B(c, Key.B, Act.ToggleFavorite),
             B(c, Key.T, Act.NewTab),

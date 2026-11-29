@@ -65,12 +65,49 @@ public sealed partial class MainWindow
             }
         }
         else handled = false;
+        // F5, Delete, Ctrl+… : commands on the results, unless the box needs the key for editing its text
+        if (!handled && key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)
+            && SearchKeyForList(v.FilterBox, mods, key) is { } act)
+        {
+            renameTimer = null;
+            ActivePane = v.Pi; // the box may belong to the other pane (clicked into without activating it)
+            Run(act);
+            handled = true;
+        }
         if (handled)
         {
             e.Handled = true;
             Render();
             v.EnsureCursorVisible();
         }
+    }
+
+    /// <summary>The command a key pressed in the search box runs on the results, or null when the box keeps the key
+    /// (typing, caret movement, text clipboard). Function keys and Insert always go to the list; Delete only with the
+    /// caret at the end and nothing selected (where it would do nothing in the box); Ctrl / Alt combos except the
+    /// text editing ones; Ctrl+C / Ctrl+X copy / cut files when no text is selected.</summary>
+    private static Act? SearchKeyForList(TextBox box, ModifierKeys mods, Key key)
+    {
+        bool noTextSel = box.SelectionLength == 0;
+        bool atEnd = noTextSel && box.CaretIndex >= box.Text.Length;
+        bool ctrl = mods.HasFlag(ModifierKeys.Control), alt = mods.HasFlag(ModifierKeys.Alt);
+        if (ctrl && alt) return null; // AltGr types characters (@ { } on many layouts)
+        if (key == Key.Delete && mods is ModifierKeys.None or ModifierKeys.Shift)
+            return atEnd ? (mods == ModifierKeys.Shift ? Act.DeletePermanent : Act.Delete) : null;
+        if (ctrl && !alt)
+        {
+            switch (key)
+            {
+                case Key.C: return mods == ModifierKeys.Control && noTextSel ? Act.ClipCopy : null;
+                case Key.X: return mods == ModifierKeys.Control && noTextSel ? Act.ClipCut : null;
+                case Key.A or Key.V or Key.Z or Key.Y or Key.Back or Key.Delete or Key.Left or Key.Right or Key.Home
+                    or Key.End or Key.Insert:
+                    return null;
+            }
+        }
+        bool fkey = key is >= Key.F1 and <= Key.F24;
+        if (!fkey && !ctrl && !alt && key != Key.Insert) return null;
+        return Actions.Bindings.FirstOrDefault(b => b.Key == key && b.Mods == mods)?.Action;
     }
 
     private void OnPreviewKey(object sender, KeyEventArgs e)

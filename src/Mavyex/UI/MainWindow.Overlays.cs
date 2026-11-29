@@ -45,7 +45,9 @@ public sealed partial class MainWindow
 
     // ------------------------------------------------------------------ palette
 
-    private void OpenPalette(bool foldersOnly)
+    /// <summary>Like VS Code: a query starting with "&gt;" lists commands, anything else folders / a typed path. The command
+    /// palette opens with "&gt;" already typed; deleting it switches to folders.</summary>
+    private void OpenPalette(bool commands)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folders = new List<(string, string, int)>();
@@ -66,23 +68,25 @@ public sealed partial class MainWindow
         foreach (var d in Drives) Add(d, "drive", 100);
         foreach (var (p, score) in Store.Frecent().Take(150))
             if (Fs.IsDirPath(p)) Add(p, "frequent", Math.Min((int)score, 250));
-        palette = new PaletteState { FoldersOnly = foldersOnly, Folders = folders };
+        palette = new PaletteState { Query = commands ? ">" : "", Folders = folders };
         ShowPalette(fresh: true);
     }
 
     private List<PaletteItem> PaletteItems(PaletteState pal)
     {
         var q = pal.Query.Trim();
-        if (q.Length == 0)
-            return pal.FoldersOnly ? pal.Folders.Select(f => (PaletteItem)new FolderItem(f.Path, f.Tag)).ToList()
-                                   : Actions.PaletteActions.Select(a => (PaletteItem)new ActionItem(a)).ToList();
+        if (pal.Commands)
+        {
+            q = q[1..].Trim();
+            if (q.Length == 0) return Actions.PaletteActions.Select(a => (PaletteItem)new ActionItem(a)).ToList();
+            return Actions.PaletteActions.Select(a => (Text.Fuzzy(q, Actions.Name(a)), a)).Where(x => x.Item1 != null)
+                .OrderByDescending(x => x.Item1).Select(x => (PaletteItem)new ActionItem(x.a)).ToList();
+        }
+        if (q.Length == 0) return pal.Folders.Select(f => (PaletteItem)new FolderItem(f.Path, f.Tag)).ToList();
         var scored = new List<(int, PaletteItem)>();
         if (VPath.ParseUserPath(q, CurTab.Path) is { } p && (q.IndexOfAny(['\\', '/', ':']) >= 0 || q.StartsWith('~') || q.StartsWith('%')) &&
             (File.Exists(p) || Directory.Exists(p)))
             scored.Add((100_000, new GotoItem(p)));
-        if (!pal.FoldersOnly)
-            foreach (var a in Actions.PaletteActions)
-                if (Text.Fuzzy(q, Actions.Name(a)) is { } s) scored.Add((s + 20, new ActionItem(a)));
         foreach (var (path, tag, bonus) in pal.Folders)
         {
             int? a1 = Text.Fuzzy(q, path), a2 = Text.Fuzzy(q, VPath.DisplayName(path)) + 20;
@@ -111,9 +115,10 @@ public sealed partial class MainWindow
             var stack = new StackPanel();
             paletteBox = new TextBox
             {
-                FontSize = 17, Height = 34,
-                Tag = pal.FoldersOnly ? "Jump to folder…  (Enter: here · Shift+Enter: new tab · Alt+Enter: other pane)" : "Type a command, folder, or paste a path…",
+                FontSize = 17, Height = 34, Text = pal.Query,
+                Tag = "Folder or path…  (> commands · Shift+Enter: new tab · Alt+Enter: other pane)",
             };
+            paletteBox.CaretIndex = paletteBox.Text.Length;
             paletteBox.TextChanged += (_, _) =>
             {
                 if (palette == null) return;
@@ -345,21 +350,112 @@ public sealed partial class MainWindow
             }
             case EditorDialog ed:
             {
-                stack.Children.Add(Label("Command to edit a file (empty = Notepad)"));
-                stack.Children.Add(Label("Placeholders: {file} {dir} {line}.  The file is appended when {file} is missing.", weak: true));
-                var cmd = Field(ed.Cmd);
-                stack.Children.Add(cmd);
-                stack.Children.Add(Label("e.g.  code {file}      \"C:\\Program Files\\Notepad++\\notepad++.exe\" -n{line} {file}", weak: true));
-                stack.Children.Add(Label("Per-extension rules – one per line:  ext1,ext2 = command   (first match wins, * = any)"));
-                var rules = new TextBox { Text = ed.Rules, AcceptsReturn = true, Height = 110, FontFamily = new FontFamily("Cascadia Mono, Consolas"), VerticalContentAlignment = VerticalAlignment.Top, Tag = "rs,toml = code {file}\nmd = typora {file}" };
-                stack.Children.Add(rules);
-                card.Width = 560;
+                card.Width = 720;
+                const double browseW = 76;
+                // every text box writes straight into the dialog state, so adding / removing a row can rebuild the dialog
+                TextBox Bound(string text, Action<string> set, string placeholder, double width = double.NaN, bool first = false)
+                {
+                    var tb = first ? Field(text, width: width) : new TextBox { Text = text, Height = 28, Width = width, Margin = new Thickness(0, 2, 0, 6) };
+                    tb.Margin = new Thickness(0, 2, 6, 4);
+                    tb.Tag = placeholder;
+                    tb.TextChanged += (_, _) => set(tb.Text);
+                    return tb;
+                }
+                Button Browse(TextBox target)
+                {
+                    var b = new Button { Content = "Browse…", Width = browseW, Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(0, 2, 6, 4), VerticalAlignment = VerticalAlignment.Center };
+                    b.Click += (_, _) =>
+                    {
+                        var dlgFile = new Microsoft.Win32.OpenFileDialog
+                        {
+                            Title = "Choose the editor program",
+                            Filter = "Programs (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All files (*.*)|*.*",
+                        };
+                        try
+                        {
+                            var cur = Editor.ResolveProgram(target.Text.Trim().Trim('"'));
+                            if (Path.GetDirectoryName(cur) is { Length: > 0 } d && Directory.Exists(d)) dlgFile.InitialDirectory = d;
+                        }
+                        catch { }
+                        if (dlgFile.ShowDialog(this) == true) target.Text = dlgFile.FileName;
+                    };
+                    return b;
+                }
+                Grid Row(params (UIElement El, GridLength W)[] cells)
+                {
+                    var g = new Grid();
+                    for (int i = 0; i < cells.Length; i++)
+                    {
+                        if (cells[i].El is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
+                        g.ColumnDefinitions.Add(new ColumnDefinition { Width = cells[i].W });
+                        Grid.SetColumn(cells[i].El, i);
+                        g.Children.Add(cells[i].El);
+                    }
+                    return g;
+                }
+                var star = new GridLength(1, GridUnitType.Star);
+                var auto = GridLength.Auto;
+                var argsW = new GridLength(170);
+
+                stack.Children.Add(Label("Text files", strong: true));
+                stack.Children.Add(Label("Every text file (any extension) opens in this program. Empty = Notepad.", weak: true));
+                var prog = Bound(ed.Program, s => ed.Program = s, "notepad", first: true);
+                var args = Bound(ed.Args, s => ed.Args = s, "{file}");
+                stack.Children.Add(Row((Label("Program"), new GridLength(80)), (prog, star), (Browse(prog), auto)));
+                stack.Children.Add(Row((Label("Arguments"), new GridLength(80)), (args, star)));
+                stack.Children.Add(Label("Placeholders {file} {dir} {line}; the file is added at the end when {file} is missing.  e.g. Notepad++: -n{line} {file}", weak: true));
+
+                var head = Label("Overrides per extension", strong: true);
+                head.Margin = new Thickness(0, 12, 0, 4);
+                stack.Children.Add(head);
+                stack.Children.Add(Label("Checked first, top to bottom; also for files that are not text (e.g. svg, png). * = every file. " +
+                                         "Other non-text files use the Windows \"Edit\" action of their type.", weak: true));
+                var rows = new StackPanel();
+                if (ed.Rules.Count > 0)
+                    rows.Children.Add(Row((Label("Extensions", weak: true), new GridLength(130)), (Label("Program", weak: true), star),
+                        (new FrameworkElement(), new GridLength(browseW + 6)), (Label("Arguments", weak: true), argsW), (new FrameworkElement(), new GridLength(28))));
+                TextBox? focusExt = null;
+                for (int i = 0; i < ed.Rules.Count; i++)
+                {
+                    var r = ed.Rules[i];
+                    var ext = Bound(r.Exts, s => r.Exts = s, "md, txt", 130 - 6);
+                    var rp = Bound(r.Program, s => r.Program = s, "program.exe");
+                    var ra = Bound(r.Args, s => r.Args = s, "{file}", 170 - 6);
+                    var del = new IconBtn(Paint.Ico.Close, "Remove this override") { Margin = new Thickness(0, 2, 0, 4) };
+                    var idx = i;
+                    del.Click += () =>
+                    {
+                        ed.Rules.RemoveAt(idx);
+                        ed.FocusRule = -1;
+                        OpenDialog();
+                    };
+                    rows.Children.Add(Row((ext, new GridLength(130)), (rp, star), (Browse(rp), auto), (ra, argsW), (del, auto)));
+                    if (i == ed.FocusRule) focusExt = ext;
+                }
+                stack.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+                var add = new Button { Content = "+ Add override", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+                add.Click += (_, _) =>
+                {
+                    ed.Rules.Add(new EditorRule());
+                    ed.FocusRule = ed.Rules.Count - 1;
+                    OpenDialog();
+                };
+                stack.Children.Add(add);
+                if (focusExt != null)
+                {
+                    var f = focusExt;
+                    Dispatcher.BeginInvoke(() => f.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+                    ed.FocusRule = -1;
+                }
                 OkCancel(() =>
                 {
-                    Store.Editor = cmd.Text.Trim();
-                    Store.EditorRules = rules.Text;
+                    Store.EditorProgram = ed.Program.Trim();
+                    Store.EditorArgs = ed.Args.Trim();
+                    Store.EditorOverrides = ed.Rules
+                        .Select(r => new EditorRule { Exts = r.Exts.Trim(), Program = r.Program.Trim(), Args = r.Args.Trim() })
+                        .Where(r => r.Exts.Length > 0 && r.Program.Length > 0).ToList();
                     Store.Save();
-                    Say("Editor saved – F4 now uses it");
+                    Say("Editor settings saved – F4 now uses them");
                     CloseDialog();
                     Render();
                 }, false);
@@ -561,7 +657,6 @@ public sealed partial class MainWindow
             e.Handled = true;
             return;
         }
-        if (dialog is EditorDialog && Keyboard.FocusedElement is TextBox { AcceptsReturn: true }) return; // newline in the rules box
         if (!keepsEnter || dialog is EditorDialog)
         {
             okButton?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));

@@ -29,7 +29,7 @@ search, install) are in `README.md`. The user writes Slovak; answer in Slovak, k
 | `Services/Sftp.cs` | SSH.NET + SshNet.Agent (Pageant only); pool, TOFU `known_hosts.json` (Rust format), aliases, transfers, chown |
 | `Services/Ops.cs`, `RecycleBin.cs` | background copy/move/trash/delete/zip jobs (`Job` polled by the UI, `Completed` event), conflict policies |
 | `Services/Search.cs`, `Deep.cs` | Smart/Fuzzy/Wildcard/Regex + `:size :age :date :type :ext` filters; subfolder / content walker (`Drain`, callback) |
-| `Services/Editor.cs`, `Props.cs` | F4 command templates + per-extension rules; Windows Properties dialog |
+| `Services/Editor.cs`, `Props.cs` | F4: text-file program + per-extension overrides (non-text → shell "edit" verb), migration of the old template/rules; Windows Properties dialog |
 | `Native/SingleInstance.cs`, `Installer.cs` | mutex + CurrentUserOnly named pipe; per-user installer (PATH, Apps & features, Start menu). **Installer never run on the user's machine** |
 | `UI/MainWindow*.cs` | app.rs App: state + `Render()`; `.Actions` (Run), `.Events` (keys, mouse, menus, path bar, drag & drop), `.Overlays` (palette, dialogs) |
 | `UI/PaneView.cs` | one pane: tab strip, drives, nav + path bar/suggestions, search bar, header, virtualized list, footer |

@@ -5,41 +5,108 @@ using Mavyex.Core;
 
 namespace Mavyex.Services;
 
-/// <summary>F4 external editor (editor.rs): a command template such as <c>code {file}</c> or
-/// <c>"C:\Program Files\Notepad++\notepad++.exe" -n{line} {file}</c>, chosen per file extension.</summary>
+/// <summary>F4 external editor. One program (+ argument template) for every text file, per-extension overrides
+/// checked first; files that are not text and have no override go to Windows' "Edit" action for their type.
+/// A template looks like <c>-n{line} {file}</c>; it is joined with the program into one command line.</summary>
 public static class Editor
 {
-    /// <summary>Used when nothing is configured.</summary>
-    public const string Default = "notepad {file}";
+    /// <summary>Program used for text files when nothing is configured.</summary>
+    public const string DefaultProgram = "notepad";
 
-    /// <summary>The template for a file: the first matching rule, else <paramref name="defaultCmd"/>, else <see cref="Default"/>.
-    /// <paramref name="rules"/> holds one rule per line, <c>ext1,ext2 = command</c> (<c>*</c> matches everything,
-    /// <c>#</c> starts a comment).</summary>
-    public static string CommandFor(string defaultCmd, string rules, string file)
+    /// <summary>The command template for a file, or null when it is not a text file and no override matches (the
+    /// caller then uses the shell's Edit verb).</summary>
+    public static string? CommandFor(string program, string args, IEnumerable<EditorRule> overrides, string file, bool isText)
     {
         var ext = VPath.Extension(file);
-        foreach (var raw in rules.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith('#')) continue;
-            int eq = line.IndexOf('=');
-            if (eq < 0) continue;
-            var cmd = line[(eq + 1)..].Trim();
-            bool hit = line[..eq].Split([',', ' ', ';'])
-                .Select(e => e.Trim())
-                .Where(e => e.Length > 0)
-                .Any(e => e == "*" || TrimPattern(e).ToLowerInvariant() == ext);
-            if (hit && cmd.Length > 0) return cmd;
-        }
-        var d = defaultCmd.Trim();
-        return d.Length == 0 ? Default : d;
+        foreach (var r in overrides)
+            if (r.Program.Trim().Length > 0 && MatchesExt(r.Exts, ext)) return Template(r.Program, r.Args);
+        if (!isText) return null;
+        return Template(program.Trim().Length == 0 ? DefaultProgram : program, args);
     }
 
-    /// <summary>"*.md" / ".md" / "md" -> "md" (Rust: trim_start_matches("*.") then '.').</summary>
+    /// <summary>"md, txt" / "*.md;.log" contains the (lower-case, dot-less) extension; "*" matches every file.</summary>
+    public static bool MatchesExt(string exts, string ext) =>
+        exts.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(e => e == "*" || TrimPattern(e).Equals(ext, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Program + argument template → one command line (the program quoted when needed).</summary>
+    public static string Template(string program, string args)
+    {
+        var p = program.Trim().Trim('"');
+        var q = p.Contains(' ') || p.Contains('\t') ? $"\"{p}\"" : p;
+        var a = args.Trim();
+        return a.Length == 0 ? q : $"{q} {a}";
+    }
+
+    /// <summary>"*.md" / ".md" / "md" -> "md".</summary>
     private static string TrimPattern(string e)
     {
         while (e.StartsWith("*.", StringComparison.Ordinal)) e = e[2..];
         return e.TrimStart('.');
+    }
+
+    /// <summary>Text = no NUL byte in the first 8 KiB (UTF-16 with a BOM counts as text, an empty file too). Unreadable
+    /// files count as text so the editor can report the problem.</summary>
+    public static bool LooksText(string file)
+    {
+        try
+        {
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var b = new byte[8192];
+            int n = fs.Read(b, 0, b.Length);
+            if (n >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF))) return true;
+            return Array.IndexOf(b, (byte)0, 0, n) < 0;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Opens a file with the shell's "edit" verb (e.g. Paint for images). False when its type has none.</summary>
+    public static bool TryShellEdit(string file)
+    {
+        var psi = new ProcessStartInfo(file) { UseShellExecute = true, Verb = "edit" };
+        if (!psi.Verbs.Contains("edit", StringComparer.OrdinalIgnoreCase)) return false;
+        using var _ = Process.Start(psi);
+        return true;
+    }
+
+    /// <summary>Settings ≤ 0.2.x: one command template (<c>editor</c>) and "ext1,ext2 = command" lines
+    /// (<c>editor_rules</c>) → program / arguments / override list, same order. A "*" rule becomes the text-file
+    /// program when there is no old default command, else it stays an override (it beat the default before too).</summary>
+    public static void Migrate(Store st)
+    {
+        if (st.Editor is null && st.EditorRules is null) return;
+        if (st.EditorProgram.Length == 0 && SplitTemplate(st.Editor ?? "") is { } main)
+            (st.EditorProgram, st.EditorArgs) = main;
+        foreach (var raw in (st.EditorRules ?? "").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            int eq = line.IndexOf('=');
+            if (eq < 0 || SplitTemplate(line[(eq + 1)..]) is not { } cmd) continue;
+            var exts = string.Join(", ", line[..eq].Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).Select(TrimPattern).Where(e => e.Length > 0));
+            if (exts == "*" && st.EditorProgram.Length == 0) (st.EditorProgram, st.EditorArgs) = cmd;
+            else if (exts.Length > 0) st.EditorOverrides.Add(new EditorRule { Exts = exts, Program = cmd.Program, Args = cmd.Args });
+        }
+        st.Editor = null;
+        st.EditorRules = null;
+    }
+
+    /// <summary>"\"C:\x y\n.exe\" -n{line} {file}" → ("C:\x y\n.exe", "-n{line} {file}"); null when empty.</summary>
+    public static (string Program, string Args)? SplitTemplate(string template)
+    {
+        var t = template.Trim();
+        if (t.Length == 0) return null;
+        if (t.StartsWith('"'))
+        {
+            int end = t.IndexOf('"', 1);
+            if (end > 0) return (t[1..end], t[(end + 1)..].Trim());
+            return (t.Trim('"'), "");
+        }
+        int sp = t.IndexOfAny([' ', '\t']);
+        return sp < 0 ? (t, "") : (t[..sp], t[(sp + 1)..].Trim());
     }
 
     /// <summary>Splits a command line into arguments; double quotes group words ("" is an empty argument).</summary>

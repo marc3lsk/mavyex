@@ -1,4 +1,5 @@
 using System.IO;
+using Mavyex.Core;
 using Mavyex.Services;
 using Xunit;
 
@@ -6,25 +7,79 @@ namespace Mavyex.Tests;
 
 public class EditorTests
 {
+    private static readonly List<EditorRule> Rules =
+    [
+        new() { Exts = "rs, toml", Program = "code", Args = "{file}" },
+        new() { Exts = "*.md", Program = "typora" },
+        new() { Exts = ".log;svg", Program = @"C:\Tools\log viewer.exe", Args = "-n{line} {file}" },
+        new() { Exts = "txt", Program = "" }, // incomplete row: ignored
+    ];
+
     [Fact]
-    public void PicksRuleByExtensionThenDefault()
+    public void OverridesThenTextProgramThenShell()
     {
-        var rules = "# comment\nrs, toml = code {file}\n*.md = typora\n.log = \"C:\\Tools\\log viewer.exe\" {file}";
-        Assert.Equal("code {file}", Editor.CommandFor("", rules, "a.RS"));
-        Assert.Equal("\"C:\\Tools\\log viewer.exe\" {file}", Editor.CommandFor("", rules, "x.log"));
-        Assert.Equal("vim", Editor.CommandFor("vim", rules, "a.txt"));
-        Assert.Equal(Editor.Default, Editor.CommandFor("  ", rules, "a.txt"));
+        Assert.Equal("code {file}", Editor.CommandFor("", "", Rules, "a.RS", true));
+        Assert.Equal("typora", Editor.CommandFor("", "", Rules, "a.md", true));
+        Assert.Equal("\"C:\\Tools\\log viewer.exe\" -n{line} {file}", Editor.CommandFor("", "", Rules, "x.log", true));
+        // overrides also apply to non-text files
+        Assert.Equal("\"C:\\Tools\\log viewer.exe\" -n{line} {file}", Editor.CommandFor("", "", Rules, "x.svg", false));
+        // text files without an override: the text program (default Notepad), with its arguments
+        Assert.Equal("vim", Editor.CommandFor(" vim ", "", Rules, "a.txt", true));
+        Assert.Equal("\"C:\\Program Files\\Notepad++\\notepad++.exe\" -n{line}", Editor.CommandFor("C:\\Program Files\\Notepad++\\notepad++.exe", " -n{line} ", Rules, @"C:\.bashrc", true));
+        Assert.Equal(Editor.DefaultProgram, Editor.CommandFor("  ", "", Rules, "a.txt", true));
+        // non-text without an override: null = Windows "Edit" verb
+        Assert.Null(Editor.CommandFor("vim", "", Rules, "a.png", false));
+        Assert.Equal("hexed", Editor.CommandFor("vim", "", [new EditorRule { Exts = "*", Program = "hexed" }], "a.png", false));
     }
 
     [Fact]
-    public void RulesDetails()
+    public void DetectsTextFiles()
     {
-        // first match wins, * matches anything, CRLF line ends, rules without '=' or command are skipped
-        var rules = "md = \r\nbroken line\r\n*;txt = first\r\ntxt = second";
-        Assert.Equal("first", Editor.CommandFor("", rules, @"C:\x\a.txt"));
-        Assert.Equal("first", Editor.CommandFor("", rules, @"C:\x\a.md"));
-        Assert.Equal("first", Editor.CommandFor("", rules, @"C:\x\noext"));
-        Assert.Equal("ed", Editor.CommandFor(" ed ", "", @"C:\.bashrc"));
+        var dir = Path.Combine(Path.GetTempPath(), "mavyex-editor-text-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string F(string n, byte[] b) { var p = Path.Combine(dir, n); File.WriteAllBytes(p, b); return p; }
+            Assert.True(Editor.LooksText(F("a.txt", "hello\r\nworld"u8.ToArray())));
+            Assert.True(Editor.LooksText(F("empty", [])));
+            Assert.True(Editor.LooksText(F("u16.txt", [0xFF, 0xFE, (byte)'a', 0])));
+            Assert.False(Editor.LooksText(F("b.bin", [1, 2, 0, 3])));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void MigratesOldSettings()
+    {
+        var st = new Store
+        {
+            Editor = "\"C:\\Program Files\\Notepad++\\notepad++.exe\" -n{line} {file}",
+            EditorRules = "# comment\r\nrs, *.toml = code {file}\r\nbroken\r\nmd =\r\n* = vim",
+        };
+        Editor.Migrate(st);
+        Assert.Equal(@"C:\Program Files\Notepad++\notepad++.exe", st.EditorProgram);
+        Assert.Equal("-n{line} {file}", st.EditorArgs);
+        // "*" stays an override (it beat the default command before too), after the more specific rule
+        Assert.Equal(2, st.EditorOverrides.Count);
+        var r = st.EditorOverrides[0];
+        Assert.Equal(("rs, toml", "code", "{file}"), (r.Exts, r.Program, r.Args));
+        Assert.Equal(("*", "vim"), (st.EditorOverrides[1].Exts, st.EditorOverrides[1].Program));
+        Assert.Null(st.Editor);
+        Assert.Null(st.EditorRules);
+
+        // legacy fields are not written back; "+" stays readable for hand editing (Notepad++, "keys": Ctrl+P)
+        var json = System.Text.Json.JsonSerializer.Serialize(st, Store.Json);
+        Assert.DoesNotContain("\"editor\":", json);
+        Assert.DoesNotContain("editor_rules", json);
+        Assert.Contains("notepad++.exe", json);
+
+        var st2 = new Store { Editor = "", EditorRules = "* = code" };
+        Editor.Migrate(st2);
+        Assert.Equal(("code", ""), (st2.EditorProgram, st2.EditorArgs));
+        Assert.Empty(st2.EditorOverrides);
     }
 
     [Fact]

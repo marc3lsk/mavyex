@@ -9,7 +9,8 @@ Versions up to 0.1.x were written in Rust (egui); the .NET port keeps the same f
 ## Features
 - Two panes, multiple tabs per pane, back/forward history per tab, session restore
 - Smart path bar: click/Ctrl+L to edit, paste any path (quotes, `%ENV%`, `~`, `file:///`), Tab-completion with suggestions
-- Command palette (Ctrl+P) with fuzzy search of commands, favorites and frequently used folders; Ctrl+D = folder jump (frecency)
+- Command palette like VS Code: **Ctrl+Shift+P** opens it with `>` = commands; delete the `>` (or open it with
+  **Ctrl+P** / Ctrl+D) to fuzzy-search favorites, open tabs and frequently used folders, or paste a path
 - Copy / move / delete (Recycle Bin) / rename / new folder / new file, progress + cancel (Esc), drag between panes, drop from Explorer
 - Search in the folder (Ctrl+F), live while you type, matches are highlighted - see below
 - Natural sorting, type-ahead jump, real shell icons
@@ -32,6 +33,15 @@ Versions up to 0.1.x were written in Rust (egui); the .NET port keeps the same f
 | Space, Ins | toggle selection; Ctrl+A / I select all / invert; Shift+arrows range |
 | Ctrl+F3..F6 | sort name / ext / date / size |
 | Ctrl+H | hidden files; Ctrl+B favorite; Ctrl+U swap panes; Ctrl+Shift+C copy path |
+| Ctrl+Shift+P / Ctrl+P | command palette (`>` commands) / go to folder or path |
+
+**Custom shortcuts:** add a `"keys"` object to `%APPDATA%\mavyex\state.json` (while mavyex is closed): action name in
+snake_case → shortcuts separated by commas; `""` removes the action's shortcuts. A key you assign there is taken away from
+the default action that had it. Action names are the `Act` values in `src/Mavyex/Core/Actions.cs` (`palette`,
+`folder_jump`, `new_tab`, `text_compare`, …). Problems are reported in the status bar at startup.
+```json
+"keys": { "palette": "Ctrl+Shift+P, F1", "folder_jump": "Ctrl+P", "refresh": "Ctrl+R, F5" }
+```
 
 ## Search (Ctrl+F)
 Type to filter the current folder instantly. Mode chips next to the box (or Alt+1..4), Alt+C = match case:
@@ -44,7 +54,10 @@ Type to filter the current folder instantly. Mode chips next to the box (or Alt+
 | Regex | .NET regular expression, matched anywhere in the name; an invalid pattern turns the box red and keeps the list |
 
 Up/Down/PageUp/PageDown move through the results while the box has focus, Enter opens the selected result,
-Tab hands the keyboard to the list, Esc closes the search.
+Tab hands the keyboard to the list, Esc closes the search. Commands work on the results right from the box: F-keys
+(F5 copy, F8 delete…), Insert, Ctrl / Alt shortcuts, Delete with the caret at the end of the query, Ctrl+C / Ctrl+X
+(files) when no text is selected in the box. Results you rename or delete stay in the list until the query
+changes: renamed ones in *italics*, deleted ones ~~struck through~~ (they can't be selected for operations).
 
 ### Subfolders (Alt+S)
 The **Subfolders** chip searches the whole tree below the current folder, in the background; results stream in and
@@ -120,10 +133,16 @@ handled by mavyex). **Ctrl+Shift+K** (or palette → *Connect to SFTP server*) o
 - Terminals: Alt+Shift+P PowerShell, Alt+Shift+C cmd, Alt+Shift+E Explorer here, Ctrl+Shift+O Windows Terminal.
 
 ## Editing files (F4)
-**F4** opens the file under the cursor in an external editor (default: Notepad). Set your own with
-**Ctrl+P → Settings: editor for F4**: a command template (`code {file}`, `"C:\Program Files\Notepad++\notepad++.exe" -n{line} {file}`;
-placeholders `{file}` `{dir}` `{line}`, the file is appended when `{file}` is missing) and optional per-extension rules,
-one per line: `rs,toml = code {file}`. Files inside a zip are edited in the archive's working copy (see above).
+**F4** opens the file under the cursor in an external editor. **Ctrl+Shift+P → Settings: editor for F4**:
+- **Text files:** one program (Browse… for the .exe, or a name on PATH such as `code`) + arguments for every text file,
+  whatever its extension (default: Notepad). Text = no NUL byte at the start of the file.
+- **Overrides per extension:** rows of extensions (`md, txt`, `*` = all) → program + arguments, checked first, top to
+  bottom; they also work for non-text files (`svg` → Inkscape, `png` → Paint.NET).
+- Other non-text files open with the Windows *Edit* action of their type, if there is one.
+- Arguments: placeholders `{file}` `{dir}` `{line}`; the file is appended when `{file}` is missing
+  (Notepad++: `-n{line} {file}`). Settings from older versions are converted automatically.
+
+Files inside a zip are edited in the archive's working copy (see above).
 **SFTP files:** F4 downloads the file, opens the editor and **uploads it back every time you save**
 (the status bar confirms each upload).
 

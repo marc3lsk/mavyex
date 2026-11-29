@@ -43,6 +43,9 @@ public sealed class Tab
     private string deepKey = "";
     /// <summary>Renamed results that stay listed although they no longer match the search.</summary>
     private readonly HashSet<string> kept = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Deleted results of this folder (not subfolder search ones, those live on in DeepRes), re-added as
+    /// struck-through ghosts by Reload while the same query is active.</summary>
+    private readonly Dictionary<string, Entry> gone = new(StringComparer.OrdinalIgnoreCase);
     private string keptKey = "";
     public SortKey Sort { get; set; } = SortKey.Name;
     public bool Asc { get; set; } = true;
@@ -74,8 +77,8 @@ public sealed class Tab
     public List<string> Targets()
     {
         if (Selected.Count == 0)
-            return Current is { IsUp: false } c ? [c.Path] : [];
-        return View.Select(i => Entries[i]).Where(e => !e.IsUp && Selected.Contains(e.Path)).Select(e => e.Path).ToList();
+            return Current is { IsUp: false, Gone: false } c ? [c.Path] : [];
+        return View.Select(i => Entries[i]).Where(e => !e.IsUp && !e.Gone && Selected.Contains(e.Path)).Select(e => e.Path).ToList();
     }
 
     /// <summary>Re-reads the directory. focus = name to put the cursor on; null keeps the current entry.</summary>
@@ -93,8 +96,15 @@ public sealed class Tab
             Error = e.Message;
         }
         Mtime = Fs.DirMtime(Path);
-        if (DeepRes.Count > 0) Entries.AddRange(DeepRes.Select(e => e));
         var names = new HashSet<string>(Entries.Select(e => e.Path), StringComparer.OrdinalIgnoreCase);
+        foreach (var (p, g) in gone.ToList())
+        {
+            // restored (e.g. from the Recycle Bin) or another folder: no ghost
+            if (names.Contains(p) || !VPath.Same(VPath.Parent(p) ?? "", Path)) gone.Remove(p);
+            else Entries.Add(g);
+        }
+        if (DeepRes.Count > 0) Entries.AddRange(DeepRes.Select(e => e));
+        names = new HashSet<string>(Entries.Select(e => e.Path), StringComparer.OrdinalIgnoreCase);
         Selected.RemoveWhere(p => !names.Contains(p));
         RebuildView(keep);
     }
@@ -108,19 +118,26 @@ public sealed class Tab
         bool deep = DeepActive;
         bool content = deep && Search.Content;
         bool ranked = Matcher.Ranked && !content;
-        // results the user renamed stay listed until the query / folder changes
+        // results the user renamed / deleted stay listed until the query / folder changes
         var kk = $"{Filter}|{Search}|{Path}";
         if (kk != keptKey)
         {
             kept.Clear();
+            if (gone.Count > 0)
+            {
+                gone.Clear();
+                Entries.RemoveAll(e => e.Gone && !e.Deep);
+            }
             keptKey = kk;
         }
+        bool searching = Searching;
         var scored = new List<(int Score, int Index)>();
         for (int i = 0; i < Entries.Count; i++)
         {
             var e = Entries[i];
             if (e.IsUp || e.Deep != deep || (!ShowHidden && e.Hidden)) continue;
-            if (kept.Contains(e.Path))
+            e.Renamed = searching && kept.Contains(e.Path);
+            if (e.Renamed || e.Gone)
             {
                 scored.Add((0, i));
                 continue;
@@ -177,6 +194,24 @@ public sealed class Tab
     }
 
     private static int Then(int a, int b) => a != 0 ? a : b;
+
+    /// <summary>The list shows search results (a query in this folder or a subfolder search).</summary>
+    public bool Searching => !Matcher.IsAll || DeepActive;
+
+    /// <summary>Items were deleted from mavyex: while searching, matching results (and subfolder results inside deleted
+    /// folders) stay listed, struck through, until the query / folder changes. <paramref name="before"/> = rows taken
+    /// before the delete started (a reload in between already dropped them).</summary>
+    public void NoteDeleted(IReadOnlyCollection<string> paths, IEnumerable<Entry>? before = null)
+    {
+        if (!Searching || paths.Count == 0) return;
+        foreach (var e in Entries.Concat(before ?? []))
+        {
+            if (e.IsUp || e.Gone || !paths.Any(p => VPath.StartsWith(e.Path, p))) continue;
+            e.Gone = true;
+            // only rows of this folder; Reload re-adds them while the query is unchanged
+            if (!e.Deep && VPath.Same(VPath.Parent(e.Path) ?? "", Path)) gone[e.Path] = e;
+        }
+    }
 
     /// <summary>Subfolder search is on and there is something to look for.</summary>
     public bool DeepActive => (Search.Deep || Search.Content) && Filter.Length > 0;

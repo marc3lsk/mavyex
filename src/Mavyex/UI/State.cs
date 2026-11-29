@@ -49,7 +49,14 @@ public sealed class ChownDialog : Dialog
     public bool Recursive = true, Sudo;
 }
 /// <summary>F4 editor settings: default command + per-extension rules.</summary>
-public sealed class EditorDialog : Dialog { public string Cmd = "", Rules = ""; }
+/// <summary>F4 settings being edited (working copies; saved on OK). FocusRule = row whose extension box gets the focus
+/// after the dialog is rebuilt (a row was just added).</summary>
+public sealed class EditorDialog : Dialog
+{
+    public string Program = "", Args = "";
+    public List<EditorRule> Rules = [];
+    public int FocusRule = -1;
+}
 /// <summary>The user left an archive that was modified: write the changes back?</summary>
 public sealed class ArchiveUpdateDialog : Dialog { public required string Zip; public bool Quit; }
 /// <summary>F5 / F6: confirm copying or moving to the other pane.</summary>
@@ -87,7 +94,8 @@ public sealed record GotoItem(string Path) : PaletteItem;
 public sealed class PaletteState
 {
     public string Query = "";
-    public bool FoldersOnly;
+    /// <summary>VS Code style: "&gt;" prefix = commands, otherwise folders / paths.</summary>
+    public bool Commands => Query.TrimStart().StartsWith('>');
     public int Sel;
     public List<(string Path, string Tag, int Bonus)> Folders = [];
 }
