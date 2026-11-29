@@ -56,8 +56,9 @@ Type to filter the current folder instantly. Mode chips next to the box (or Alt+
 Up/Down/PageUp/PageDown move through the results while the box has focus, Enter opens the selected result,
 Tab hands the keyboard to the list, Esc closes the search. Commands work on the results right from the box: F-keys
 (F5 copy, F8 delete…), Insert, Ctrl / Alt shortcuts, Delete with the caret at the end of the query, Ctrl+C / Ctrl+X
-(files) when no text is selected in the box. Results you rename or delete stay in the list until the query
-changes: renamed ones in *italics*, deleted ones ~~struck through~~ (they can't be selected for operations).
+(files) when no text is selected in the box. Results you rename, delete or move away (F6, drag, cut & paste)
+stay in the list until the query changes: renamed ones in *italics*, deleted / moved ones ~~struck through~~ (they
+can't be selected for operations).
 
 ### Subfolders (Alt+S)
 The **Subfolders** chip searches the whole tree below the current folder, in the background; results stream in and

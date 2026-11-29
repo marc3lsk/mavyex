@@ -600,14 +600,15 @@ public sealed partial class MainWindow : Window
 
     private void SpawnOp(OpKind kind, List<string> srcs, string? dest, Dictionary<string, Policy> policies)
     {
-        // rows of the deleted items as they are now: the folder watcher may reload the list before the job ends
-        var rows = kind is OpKind.Trash or OpKind.Delete
+        // rows of the deleted / moved items as they are now: the folder watcher may reload the list before the job ends
+        bool removes = kind is OpKind.Trash or OpKind.Delete or OpKind.Move;
+        var rows = removes
             ? Panes.SelectMany(p => p.Tabs).SelectMany(t => t.Entries).Where(e => !e.IsUp && srcs.Contains(e.Path, StringComparer.OrdinalIgnoreCase)).ToList()
             : [];
         var job = Ops.SpawnWith(kind, srcs, dest, policies);
         job.Completed += _ => Dispatcher.BeginInvoke(() =>
         {
-            if (kind is OpKind.Trash or OpKind.Delete) NoteDeleted(job, srcs, rows);
+            if (removes) NoteDeleted(job, srcs, rows, kind == OpKind.Move ? policies : null);
             PollJobs();
             Render();
         });
@@ -615,12 +616,14 @@ public sealed partial class MainWindow : Window
         jobsOpen = true; // show the operations window
     }
 
-    /// <summary>Deleted items stay in search results, struck through. Local paths are checked (a cancelled / failed job
-    /// may have deleted only some); archive and SFTP items count as gone when the job succeeded.</summary>
-    private void NoteDeleted(Job job, List<string> srcs, List<Entry> rows)
+    /// <summary>Deleted or moved-away items stay in search results, struck through. Local paths are checked (a cancelled /
+    /// failed job, or a move that skipped a conflict, leaves some in place); archive and remote items count as gone when
+    /// the job succeeded – for a move, unless their conflict was resolved by skipping (<paramref name="movePolicies"/>).</summary>
+    private void NoteDeleted(Job job, List<string> srcs, List<Entry> rows, Dictionary<string, Policy>? movePolicies = null)
     {
+        bool MaybeKept(string p) => movePolicies != null && movePolicies.TryGetValue(p, out var pol) && pol is Policy.Skip or Policy.Newer;
         var deleted = srcs.Where(p => Remote.IsRemote(p) || Archive.Split(p) is not null
-            ? job.State == JobState.Done
+            ? job.State == JobState.Done && !MaybeKept(p)
             : !File.Exists(p) && !Directory.Exists(p)).ToList();
         foreach (var t in Panes.SelectMany(p => p.Tabs)) t.NoteDeleted(deleted, rows);
     }
