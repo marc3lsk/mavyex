@@ -349,8 +349,16 @@ public static class Ftp
 
     private static string RemoteJoin(string dir, string name) => dir == "/" ? "/" + name : $"{dir.TrimEnd('/')}/{name}";
 
-    private static List<FtpListItem> ListRaw(FtpClient c, string dir) =>
-        c.GetListing(dir).Where(e => e.Name is not ("." or "..") && e.Name.Length > 0).ToList();
+    // AllFiles: without MLSD, FluentFTP sends a plain LIST and Unix servers (vsftpd, ProFTPD, ...) leave out dot files
+    // such as .htaccess – also from recursive copies/deletes. AllFiles sends "LIST -a" (like Total Commander); a server
+    // that rejects the flag gets the plain LIST.
+    private static List<FtpListItem> ListRaw(FtpClient c, string dir)
+    {
+        FtpListItem[] all;
+        try { all = c.GetListing(dir, FtpListOption.AllFiles); }
+        catch (FtpCommandException) { all = c.GetListing(dir); }
+        return all.Where(e => e.Name is not ("." or "..") && e.Name.Length > 0).ToList();
+    }
 
     public static List<Entry> List(string p)
     {
