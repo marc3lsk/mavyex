@@ -7,7 +7,8 @@ namespace Mavyex.Services;
 /// <summary>
 /// SHA-256 of file contents for the compare mode (Ctrl+M), computed in the background and cached by (path, size, mtime).
 /// Local files are hashed here, archive members through <see cref="Archive.ReadHead"/>, SFTP files on the server with
-/// `sha256sum` (<see cref="Sftp.Sha256Many"/>) – batched per server, nothing is downloaded.
+/// `sha256sum` (<see cref="Sftp.Sha256Many"/>), Android device files likewise (<see cref="Adb.Sha256Many"/>) –
+/// batched per server / device, nothing is downloaded.
 /// </summary>
 public static class ContentHash
 {
@@ -55,7 +56,7 @@ public static class ContentHash
             Finish(k, null); // FTP has no remote hashing: the date rule applies
             return;
         }
-        if (Sftp.IsRemote(k.Path))
+        if (Sftp.IsRemote(k.Path) || Adb.IsRemote(k.Path))
         {
             lock (queueLock)
             {
@@ -104,10 +105,14 @@ public static class ContentHash
                 batch = [.. remoteQueue];
                 remoteQueue.Clear();
             }
-            foreach (var group in batch.GroupBy(k => Sftp.ConnKey(k.Path) ?? ""))
+            foreach (var group in batch.GroupBy(k => Remote.ConnKey(k.Path) ?? ""))
             {
                 Dictionary<string, string> sums;
-                try { sums = Sftp.Sha256Many(group.Select(k => k.Path).Distinct().ToList()); }
+                try
+                {
+                    var paths = group.Select(k => k.Path).Distinct().ToList();
+                    sums = Adb.IsRemote(paths[0]) ? Adb.Sha256Many(paths) : Sftp.Sha256Many(paths);
+                }
                 catch { sums = []; } // no sha256sum / connection failed: these files fall back to the date rule
                 foreach (var k in group) Finish(k, sums.TryGetValue(k.Path, out var h) ? h : null);
             }

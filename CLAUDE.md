@@ -6,7 +6,7 @@ search, install) are in `README.md`. The user writes Slovak; answer in Slovak, k
 
 ## Commands
 - `dotnet build mavyex.slnx`, `dotnet test mavyex.slnx` (~150 xUnit tests in `tests/Mavyex.Tests`: VPath, store,
-  ops, archive, search/deep, sftp (pure parts), editor, preview, text diff).
+  ops, archive, search/deep, sftp / ftp / adb (pure parts), editor, preview, text diff).
 - `.\dev.ps1` (-Watch, -DataDir), `.\bump-version.ps1` (`<Version>` in the csproj), `.\release.ps1 -Bundle exe|setup|zip|all
   [-SelfContained]` (single-file publish → `release\`, git-ignored).
 - `nuget.config` clears machine package sources (a company feed in the global config is often unreachable).
@@ -26,7 +26,8 @@ search, install) are in `README.md`. The user writes Slovak; answer in Slovak, k
 | `Core/Actions.cs`, `Text.cs` | `Act` enum, palette list, names, `Bindings` (most specific modifiers first), shortcut labels; natural sort, sizes, palette fuzzy |
 | `Core/TextDiff.cs` | non-UI diff engine for the compare window (DiffPlex) |
 | `Services/Archive.cs` | zip/jar, tar, tar.gz/tgz, gz as folders; listing cache; edit sessions (staging folder, `Save`/`Discard`) |
-| `Services/Ftp.cs`, `Remote.cs` | FTP/FTPS (FluentFTP): sites by name (`ftp:\name\dir`, `Store.FtpSites`), client pool, transfers; `Remote` = SFTP/FTP facade used by generic code (SFTP-only: chown, PuTTY, aliases, sha256) |
+| `Services/Ftp.cs`, `Remote.cs` | FTP/FTPS (FluentFTP): sites by name (`ftp:\name\dir`, `Store.FtpSites`), client pool, transfers; `Remote` = SFTP/FTP/adb facade used by generic code (SFTP-only: chown, PuTTY, aliases) |
+| `Services/Adb.cs` | Android devices via `adb.exe` (`adb:\serial\sdcard\…`): toybox `find`+`stat` listings, sh commands, per-file `pull -a` / `push`, `sha256sum` for compare; app folders of debuggable apps via `run-as` (`AdbCtx`, temp file in /data/local/tmp), synthetic listings of /data, /data/data |
 | `Services/RemoteCommon.cs`, `FtpSettings.cs` | shared SFTP/FTP bits (listing rows, UTC times, temp downloads, `ConnectProgress`); saving the FTP list + passwords (`ICredentialStore`, testable) |
 | `Services/Sftp.cs` | SSH.NET + SshNet.Agent (Pageant only); pool, TOFU `known_hosts.json` (Rust format), aliases, transfers, chown |
 | `Services/Ops.cs`, `RecycleBin.cs` | background copy/move/trash/delete/zip jobs (`Job` polled by the UI, `Completed` event), conflict policies |
@@ -74,7 +75,12 @@ search, install) are in `README.md`. The user writes Slovak; answer in Slovak, k
   state.json before each run, otherwise it opens the last folders. Temporary demo hooks must be removed (grep `DEMO`).
 - FTP: `FtpLiveTests` runs a full round trip only when `MAVYEX_FTP_TEST_URL` / `_USER` / `_PASS` are set (pyftpdlib in a
   venv works: `python -m pyftpdlib -p 2121 -u tester -P secret -w`). Store test passwords with `CredWrite`, not `cmdkey`
-  (it mangles quoted passwords from scripts). Remote tabs (SFTP and FTP) are not restored at startup – navigate in a demo hook.
+  (it mangles quoted passwords from scripts). Remote tabs (SFTP, FTP, adb) are not restored at startup – navigate in a demo hook.
+- adb: `AdbLiveTests` runs a round trip only when `MAVYEX_ADB_TEST_SERIAL` is set; it works in `/data/local/tmp/mavyex-test`
+  (shell-writable, invisible to apps) and removes it. `adb shell` joins its args into one sh command – quote with `Adb.Q`;
+  `pull` / `push` paths are raw (no quoting).
+  `MAVYEX_ADB_TEST_PKG=<debuggable app>` adds the run-as round trip (in its files/mavyex-test). Don't move data through
+  `adb shell` stdin/stdout or exec-in: on Windows they are not binary-safe, and exec-* give no exit code / stderr.
 - Tested live (screenshots): panes in dark theme, shell icons, search bar + highlight, compare marks, Quick Look,
   grid view, palette, copy dialog, browsing a zip, inline rename. **Not exercised:** real keyboard/mouse input, drag &
   drop, slow-click rename, context menus, tab dragging, SFTP against a server, jobs window with a real long copy,

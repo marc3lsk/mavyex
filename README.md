@@ -127,6 +127,23 @@ password box empty to keep the saved one. TLS certificates must be trusted by Wi
   F4 with upload on save. FTP ↔ SFTP / FTP → FTP copies go through a local folder.
 - Compare panes (`Ctrl+M`) can't hash files on an FTP server: same size + different date is decided by the date.
 
+## Android devices (adb)
+A device explorer like Android Studio's, through `adb.exe` from the Android SDK Platform-Tools (found via
+`ANDROID_HOME` / `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk\platform-tools` or `PATH`). Turn on **USB debugging**
+on the device and allow the computer when the device asks.
+
+- `adb:` (palette → *Android: devices*) lists the attached devices (USB, Wi-Fi debugging, emulators); each opens at
+  `/sdcard`. Paths look like `adb:\<serial>\sdcard\Download`; in the path bar you can also type `adb://<serial>/sdcard`.
+- Works like SFTP / FTP: tabs, history, favorites, Quick Look, copy / move / drag between the device and local folders
+  (folders recursively, progress + cancel, mtime kept), new folder / file, rename, permanent delete, F4 with upload on
+  save. Compare panes (`Ctrl+M`) hashes device files with `sha256sum` on the device.
+- **App data (run-as):** `/data/data` (and `/data/user/<n>`) lists the **debuggable** apps (debug builds you installed,
+  like Android Studio); inside `/data/data/<package>` everything works as that app (`run-as`): browse, copy both ways,
+  edit with F4, rename, delete. Files go through a temp file in `/data/local/tmp`. Apps from the Play Store are not
+  debuggable and can't be opened; the app folder itself can't be deleted (only its contents).
+- Needs Android 6+ (toybox `find` / `stat`). Root (`adb root` / `su`) is not supported. Device tabs are not restored at
+  startup.
+
 ## Quick Look, compare, archives
 - **F3 – Quick Look:** side panel that follows the cursor: text (first 64 KB), images (png/jpg/gif/bmp/webp/ico),
   folder summaries, zip contents, hex head for binary files. Close with the ✕ or F3 again.

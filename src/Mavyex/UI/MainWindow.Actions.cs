@@ -147,6 +147,10 @@ public sealed partial class MainWindow
                 if (Store.FtpSites.Count == 0) Run(Act.FtpSettings);
                 else Navigate(pi, Ftp.Prefix);
                 break;
+            case Act.AdbRoot:
+                if (Adb.FindExe() == null) Say("⚠ adb.exe not found – install the Android SDK Platform-Tools or add adb to PATH");
+                else Navigate(pi, Adb.Prefix);
+                break;
             case Act.FtpSettings:
             {
                 var fd = new FtpDialog { Rows = FtpSettings.Edit(Store.FtpSites, WindowsCredentialStore.Instance) };
