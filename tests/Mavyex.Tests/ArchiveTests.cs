@@ -318,4 +318,68 @@ public sealed class ArchiveTests : IDisposable
         Assert.Equal("META-INF/", za.Entries[0].FullName);
         Assert.Equal("META-INF/MANIFEST.MF", za.Entries[1].FullName);
     }
+
+    [Fact]
+    public void SaveReportsProgressAndCanBeCancelled()
+    {
+        var zip = Path.Combine(root, "p.zip");
+        MakeZip(zip, ("a.txt", new string('a', 5000)), ("d/b.txt", "bb"));
+        var before = File.ReadAllBytes(zip);
+        File.WriteAllText(Archive.RealForWrite(Path.Combine(zip, "c.txt")), "ccc");
+
+        // cancel: the archive stays as it was, the session (with the change) stays
+        using (var cts = new CancellationTokenSource())
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => Archive.Save(zip, cts.Token, (d, _) => { if (d > 0) cts.Cancel(); }));
+        }
+        Assert.Equal(before, File.ReadAllBytes(zip));
+        Assert.True(File.Exists(Path.Combine(Archive.Active(zip)!, "c.txt")));
+        Assert.Empty(Directory.GetFiles(root, "*.mavyex-tmp"));
+
+        long lastDone = -1, lastTotal = -1;
+        Archive.Save(zip, CancellationToken.None, (d, t) => { Assert.True(d >= lastDone); lastDone = d; lastTotal = t; });
+        Assert.True(lastTotal > 5000);
+        Assert.Equal(lastTotal, lastDone);
+        Assert.Null(Archive.Active(zip));
+        using var za = ZipFile.OpenRead(zip);
+        Assert.NotNull(za.GetEntry("c.txt"));
+    }
+
+    [Fact]
+    public void EnsureReportsProgressAndCanBeCancelled()
+    {
+        var zip = Path.Combine(root, "e.zip");
+        MakeZip(zip, ("a.txt", new string('a', 5000)), ("d/b.txt", "bb"));
+        using (var cts = new CancellationTokenSource())
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => Archive.Ensure(zip, cts.Token, (d, _) => { if (d > 0) cts.Cancel(); }));
+        }
+        Assert.Null(Archive.Active(zip)); // no half-extracted session
+
+        long lastDone = 0, lastTotal = 0;
+        var dir = Archive.Ensure(zip, CancellationToken.None, (d, t) => (lastDone, lastTotal) = (d, t));
+        Assert.Equal(5002, lastTotal);
+        Assert.Equal(lastTotal, lastDone);
+        Assert.Equal("bb", File.ReadAllText(Path.Combine(dir, "d", "b.txt")));
+        Archive.Discard(zip);
+    }
+
+    [Fact]
+    public void WarIsBrowsableAndNestedJarsAreStored()
+    {
+        var war = Path.Combine(root, "app.WAR");
+        Assert.True(Archive.IsArchiveName(war));
+        Assert.True(Archive.IsArchiveName(Path.Combine(root, "app.ear")));
+        var lib = new string('a', 10_000);
+        MakeZip(war, ("WEB-INF/web.xml", "<web-app/>"), ("WEB-INF/lib/x.jar", lib), ("index.html", new string('b', 10_000)));
+        File.WriteAllText(Archive.RealForWrite(Path.Combine(war, "WEB-INF", "web.xml")), "<web-app>changed</web-app>");
+        Archive.Save(war);
+        using var za = ZipFile.OpenRead(war);
+        var jar = za.GetEntry("WEB-INF/lib/x.jar")!;
+        Assert.Equal(jar.Length, jar.CompressedLength); // STORED, as Spring Boot requires
+        var html = za.GetEntry("index.html")!;
+        Assert.True(html.CompressedLength < html.Length);
+        using var r = new StreamReader(za.GetEntry("WEB-INF/web.xml")!.Open());
+        Assert.Equal("<web-app>changed</web-app>", r.ReadToEnd());
+    }
 }

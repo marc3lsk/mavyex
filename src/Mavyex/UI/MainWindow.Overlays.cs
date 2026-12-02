@@ -355,6 +355,24 @@ public sealed partial class MainWindow
             case FtpDialog fd:
                 BuildFtpDialog(fd, new DialogKit(card, stack, t => Field(t), ok => OkCancel(ok, false)));
                 break;
+            case ArchiveProgressDialog { Busy: not null } ap:
+            {
+                stack.Children.Add(Label(ap is ArchivePrepareDialog ? $"Extracting \"{Dn(ap.Zip)}\" for editing…" : $"Updating \"{Dn(ap.Zip)}\"…"));
+                var bar = new ProgressBar { Height = 8, Margin = new Thickness(0, 8, 0, 4), Minimum = 0, Maximum = 1, IsIndeterminate = true };
+                bar.Foreground = Paint.B(Paint.Accent);
+                bar.SetResourceReference(BackgroundProperty, "ButtonBg");
+                bar.BorderThickness = new Thickness(0);
+                stack.Children.Add(bar);
+                stack.Children.Add(Label("Preparing…", weak: true));
+                archiveProgress = (bar, (TextBlock)stack.Children[^1]);
+                ShowArchiveProgress(ap);
+                var cancel = Btn("Cancel", CancelDialog);
+                cancel.ToolTip = ap is ArchivePrepareDialog
+                    ? "Stop extracting – nothing is changed (Esc)"
+                    : "Stop writing – the archive stays as it was, your changes are kept (Esc)";
+                Dispatcher.BeginInvoke(() => cancel.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+                break;
+            }
             case ArchiveUpdateDialog au:
             {
                 stack.Children.Add(Label($"You changed the contents of \"{Dn(au.Zip)}\"."));
@@ -529,6 +547,12 @@ public sealed partial class MainWindow
 
     private void CancelDialog()
     {
+        if (dialog is ArchiveProgressDialog { Busy: { } cts })
+        {
+            cts.Cancel(); // the dialog closes when the background task has stopped
+            if (archiveProgress is { } ap) ap.Info.Text = "Cancelling…";
+            return;
+        }
         if (dialog is ArchiveUpdateDialog { Quit: false } au) archSkip.Add(au.Zip.ToLowerInvariant());
         CloseDialog();
         Render();
@@ -632,29 +656,107 @@ public sealed partial class MainWindow
 
     private void ArchiveChoice(ArchiveUpdateDialog au, bool update)
     {
+        if (au.Busy != null) return;
         if (update)
         {
-            try
-            {
-                Archive.Save(au.Zip);
-                Say($"Archive {VPath.DisplayName(au.Zip)} updated");
-            }
-            catch (Exception e)
-            {
-                Say($"⚠ Could not update {VPath.DisplayName(au.Zip)}: {e.Message}");
-                CloseDialog();
-                Render();
-                return; // the session (and the changes) stay
-            }
+            // Writing a big archive takes a while: do it in the background, the dialog shows progress and can cancel.
+            var zip = au.Zip;
+            RunArchiveTask(au, (cancel, progress) => Archive.Save(zip, cancel, progress), (err, cancelled) => ArchiveSaved(au, err, cancelled));
+            return;
         }
-        else
-        {
-            Archive.Discard(au.Zip);
-            Say($"Changes to {VPath.DisplayName(au.Zip)} discarded");
-        }
+        Archive.Discard(au.Zip);
+        Say($"Changes to {VPath.DisplayName(au.Zip)} discarded");
         CloseDialog();
         ReloadAll();
         if (au.Quit) RequestQuit();
         Render();
+    }
+
+    /// <summary>The background save of <paramref name="au"/> has finished (or failed / was cancelled).</summary>
+    private void ArchiveSaved(ArchiveUpdateDialog au, string? err, bool cancelled)
+    {
+        var name = VPath.DisplayName(au.Zip);
+        if (cancelled || err != null)
+        {
+            // the session (and the changes) stay; don't ask again until the user enters and leaves the archive
+            Say(cancelled ? $"Update of {name} cancelled – the changes are kept" : $"⚠ Could not update {name}: {err}");
+            if (!au.Quit) archSkip.Add(au.Zip.ToLowerInvariant());
+            Render();
+            return;
+        }
+        Say($"Archive {name} updated");
+        ReloadAll();
+        if (au.Quit) RequestQuit();
+        Render();
+    }
+
+    /// <summary>Runs slow archive work (extract / write) on a worker thread while <paramref name="d"/> shows its progress
+    /// and offers Cancel. <paramref name="finished"/> (error message, cancelled) runs on the UI thread after the dialog
+    /// is closed.</summary>
+    private void RunArchiveTask(ArchiveProgressDialog d, Action<CancellationToken, Action<long, long>> work, Action<string?, bool> finished)
+    {
+        var cts = d.Busy = new CancellationTokenSource();
+        long lastUi = 0;
+        dialog = d;
+        OpenDialog();
+        Task.Run(() =>
+        {
+            string? err = null;
+            bool cancelled = false;
+            try
+            {
+                work(cts.Token, (done, total) =>
+                {
+                    Interlocked.Exchange(ref d.Done, done);
+                    Interlocked.Exchange(ref d.Total, total);
+                    long now = Environment.TickCount64;
+                    if (now - Interlocked.Read(ref lastUi) < 100 && done < total) return;
+                    Interlocked.Exchange(ref lastUi, now);
+                    Dispatcher.BeginInvoke(() => ShowArchiveProgress(d));
+                });
+            }
+            catch (OperationCanceledException) { cancelled = true; }
+            catch (Exception e) { err = e.Message; }
+            Dispatcher.BeginInvoke(() =>
+            {
+                cts.Dispose();
+                d.Busy = null;
+                archiveProgress = null;
+                if (dialog == d) CloseDialog();
+                finished(err, cancelled);
+            });
+        });
+    }
+
+    /// <summary>Runs <paramref name="then"/> once the archive containing <paramref name="path"/> (something inside it,
+    /// not the archive file itself) has its working copy:
+    /// at once when there is one (or path is not inside an archive), else after extracting it in the background with a
+    /// progress dialog. Nothing runs when the user cancels or extracting fails.</summary>
+    private void WithArchiveSession(string path, Action then)
+    {
+        if (Archive.SplitInner(path) is not { } s || Archive.Active(s.Zip) != null)
+        {
+            then();
+            return;
+        }
+        var zip = s.Zip;
+        RunArchiveTask(new ArchivePrepareDialog { Zip = zip }, (cancel, progress) => Archive.Ensure(zip, cancel, progress), (err, cancelled) =>
+        {
+            if (cancelled) Say($"Extracting {VPath.DisplayName(zip)} cancelled");
+            else if (err != null) Say($"⚠ {err}");
+            else then();
+            Render();
+        });
+    }
+
+    /// <summary>Progress bar + "x of y" of the archive being extracted / saved (the dialog's elements, updated in place).</summary>
+    private void ShowArchiveProgress(ArchiveProgressDialog au)
+    {
+        if (dialog != au || archiveProgress is not var (bar, info) || au.Busy is not { IsCancellationRequested: false }) return;
+        long total = Interlocked.Read(ref au.Total), done = Interlocked.Read(ref au.Done);
+        if (total <= 0) return;
+        bar.IsIndeterminate = false;
+        bar.Value = Math.Clamp((double)done / total, 0, 1);
+        info.Text = done >= total ? "Finishing…" : $"{Text.FmtSize(done)} of {Text.FmtSize(total)}";
     }
 }

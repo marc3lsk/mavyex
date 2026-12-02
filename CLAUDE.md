@@ -25,7 +25,7 @@ search, install) are in `README.md`. The user writes Slovak; answer in Slovak, k
 | `Core/Store.cs` | `state.json` (snake_case, Rust-compatible) + SearchOpts/SortKey/ViewMode/Cols/WinGeom |
 | `Core/Actions.cs`, `Text.cs` | `Act` enum, palette list, names, `Bindings` (most specific modifiers first), shortcut labels; natural sort, sizes, palette fuzzy |
 | `Core/TextDiff.cs` | non-UI diff engine for the compare window (DiffPlex) |
-| `Services/Archive.cs` | zip/jar, tar, tar.gz/tgz, gz as folders; listing cache; edit sessions (staging folder, `Save`/`Discard`) |
+| `Services/Archive.cs` | zip/jar/war/ear, tar, tar.gz/tgz, gz as folders (nested .jar etc. written STORED for Spring Boot); listing cache; edit sessions (staging folder, `Save`/`Discard`) |
 | `Services/Ftp.cs`, `Remote.cs` | FTP/FTPS (FluentFTP): sites by name (`ftp:\name\dir`, `Store.FtpSites`), client pool, transfers; `Remote` = SFTP/FTP/adb facade used by generic code (SFTP-only: chown, PuTTY, aliases) |
 | `Services/Adb.cs` | Android devices via `adb.exe` (`adb:\serial\sdcard\…`): toybox `find`+`stat` listings, sh commands, per-file `pull -a` / `push`, `sha256sum` for compare; app folders of debuggable apps via `run-as` (`AdbCtx`, temp file in /data/local/tmp), synthetic listings of /data, /data/data |
 | `Services/RemoteCommon.cs`, `FtpSettings.cs` | shared SFTP/FTP bits (listing rows, UTC times, temp downloads, `ConnectProgress`); saving the FTP list + passwords (`ICredentialStore`, testable) |

@@ -37,6 +37,8 @@ public sealed partial class MainWindow : Window
         : $"Ready — {Actions.PrimaryShortcut(Act.Palette) ?? "the Palette chip"} opens the command palette";
     private readonly List<(int Pi, string Path)> closedTabs = [];
     private readonly HashSet<string> archSkip = [];
+    /// <summary>Progress elements of the archive-update dialog while it saves in the background.</summary>
+    private (ProgressBar Bar, TextBlock Info)? archiveProgress;
     private readonly List<RemoteEdit> remoteEdits = [];
     private DateTime editPoll = DateTime.Now;
     private bool preview;
@@ -792,6 +794,15 @@ public sealed partial class MainWindow : Window
 
     private void RequestQuit()
     {
+        switch (dialog)
+        {
+            case ArchiveUpdateDialog { Busy: not null } saving:
+                saving.Quit = true; // quit once the archive is written
+                return;
+            case ArchivePrepareDialog { Busy: { } cts }:
+                cts.Cancel(); // stop extracting; the next close quits
+                return;
+        }
         if (Archive.Sessions().FirstOrDefault(Archive.IsDirty) is { } zip)
         {
             dialog = new ArchiveUpdateDialog { Zip = zip, Quit = true };
@@ -804,7 +815,7 @@ public sealed partial class MainWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (!quit && Archive.Sessions().Any(Archive.IsDirty))
+        if (!quit && (dialog is ArchiveProgressDialog { Busy: not null } || Archive.Sessions().Any(Archive.IsDirty)))
         {
             e.Cancel = true;
             RequestQuit();

@@ -6,7 +6,7 @@ using Mavyex.Core;
 namespace Mavyex.Services;
 
 /// <summary>
-/// Archive support (port of archive.rs): zip/jar, tar, tar.gz/tgz and plain gz behave like folders. A path such as
+/// Archive support (port of archive.rs): zip/jar/war/ear, tar, tar.gz/tgz and plain gz behave like folders. A path such as
 /// <c>C:\x\a.zip\docs\readme.txt</c> is "virtual": the part up to <c>a.zip</c> exists on disk, the rest lives inside the
 /// archive. A plain <c>.gz</c> holds one compressed file; it is shown as a folder containing that file (named after the
 /// archive without <c>.gz</c>).
@@ -21,11 +21,20 @@ public static class Archive
 {
     private enum Kind { Zip, Tar, TarGz, Gz }
 
+    /// <summary>Plain zip containers (Java archives: jar, web app war, enterprise ear). Formats that need more than a plain
+    /// repack (ODF/EPUB with a stored first "mimetype" entry, signed apk/msix) are deliberately not here.</summary>
+    private static readonly string[] ZipExts = [".zip", ".jar", ".war", ".ear"];
+
+    /// <summary>Nested archives are written STORED (uncompressed): Spring Boot executable jar/war files load
+    /// BOOT-INF/lib and WEB-INF/lib(-provided) jars in place and refuse compressed ones.</summary>
+    private static bool StoreUncompressed(string name) =>
+        ZipExts.Any(x => name.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+
     private static Kind? KindOf(string p)
     {
         var n = VPath.FileName(p)?.ToLowerInvariant();
         if (n == null) return null;
-        if (n.EndsWith(".zip") || n.EndsWith(".jar")) return Kind.Zip;
+        if (ZipExts.Any(n.EndsWith)) return Kind.Zip;
         if (n.EndsWith(".tar.gz") || n.EndsWith(".tgz")) return Kind.TarGz;
         if (n.EndsWith(".tar")) return Kind.Tar;
         if (n.EndsWith(".gz")) return Kind.Gz;
@@ -330,7 +339,11 @@ public static class Archive
     }
 
     /// <summary>Starts (or returns) the edit session: extracts the archive into a staging folder.</summary>
-    public static string Ensure(string zip)
+    public static string Ensure(string zip) => Ensure(zip, CancellationToken.None, (_, _) => { });
+
+    /// <summary><see cref="Ensure(string)"/> with cancel (no session is started) and progress (bytes extracted, total
+    /// uncompressed bytes; total 0 = unknown).</summary>
+    public static string Ensure(string zip, CancellationToken cancel, Action<long, long> progress)
     {
         lock (EnsureLock)
         {
@@ -340,7 +353,9 @@ public static class Archive
             Directory.CreateDirectory(dir);
             try
             {
-                Extract(zip, "", dir, CancellationToken.None, _ => { });
+                long total = Size(zip, ""), done = 0;
+                progress(0, total);
+                Extract(zip, "", dir, cancel, n => progress(done += n, total));
             }
             catch
             {
@@ -363,10 +378,13 @@ public static class Archive
 
     /// <summary>Real (staging) path to write to for a virtual path inside an archive (starts the session) and marks the
     /// archive as changed.</summary>
-    public static string RealForWrite(string p)
+    public static string RealForWrite(string p) => RealForWrite(p, CancellationToken.None, (_, _) => { });
+
+    /// <summary><see cref="RealForWrite(string)"/> reporting the extraction of a new session (see <see cref="Ensure(string, CancellationToken, Action{long, long})"/>).</summary>
+    public static string RealForWrite(string p, CancellationToken cancel, Action<long, long> progress)
     {
         var (zip, inner) = Split(p) ?? throw new IOException("not inside an archive");
-        var dir = Ensure(zip);
+        var dir = Ensure(zip, cancel, progress);
         lock (SessionMap)
         {
             if (SessionMap.TryGetValue(Key(zip), out var s)) s.Dirty = true;
@@ -461,14 +479,21 @@ public static class Archive
     }
 
     /// <summary>Rewrites the archive atomically from its staging folder and ends the session.</summary>
-    public static void Save(string zip)
+    public static void Save(string zip) => Save(zip, CancellationToken.None, (_, _) => { });
+
+    /// <summary><see cref="Save(string)"/> with cancel (the archive and the session stay untouched) and progress
+    /// (done, total) in the same units as <see cref="Create"/>: file bytes, 1 per folder / empty file.</summary>
+    public static void Save(string zip, CancellationToken cancel, Action<long, long> progress)
     {
         var dir = Active(zip) ?? throw new IOException("no changes to save");
         var items = new List<WItem>();
         Walk(dir, "", items);
         // jar convention: META-INF/ (with the manifest) first; OrderBy is stable
         items = [.. items.OrderBy(i => i.Name.StartsWith("META-INF/", StringComparison.Ordinal) ? 0 : 1)];
-        WriteArchive(zip, items, CancellationToken.None, (_, _) => { });
+        long total = items.Sum(i => i.IsDir ? 1 : Math.Max(At(i.Path, () => new FileInfo(i.Path).Length), 1));
+        long done = 0;
+        progress(0, total);
+        WriteArchive(zip, items, cancel, (n, _) => progress(done += n, total));
         Discard(zip);
     }
 
@@ -476,7 +501,7 @@ public static class Archive
     public static long TreeTotal(IEnumerable<string> srcs) => srcs.Sum(s => Math.Max(TreeBytes(s), 1));
 
     /// <summary>Packs srcs (files / folders, each stored under its own name) into a new archive; the format follows the
-    /// file name (.zip/.jar, .tar, .tar.gz/.tgz, .gz = one file only). Written to a temp file first; removed again on error
+    /// file name (.zip/.jar/.war/.ear, .tar, .tar.gz/.tgz, .gz = one file only). Written to a temp file first; removed again on error
     /// or cancel. <paramref name="progress"/> gets (bytes, current source path).</summary>
     public static void Create(IReadOnlyList<string> srcs, string zipPath, CancellationToken cancel, Action<long, string> progress)
     {
@@ -600,7 +625,7 @@ public static class Archive
             var mtime = At(path, () => File.Exists(path) || Directory.Exists(path)
                 ? File.GetLastWriteTime(path)
                 : throw new FileNotFoundException($"Could not find file '{path}'.", path));
-            var e = w.CreateEntry(name, CompressionLevel.Optimal);
+            var e = w.CreateEntry(name, !isDir && StoreUncompressed(name) ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
             // DOS dates cover 1980..2107; outside that the zip crate falls back to its default (1980-01-01)
             e.LastWriteTime = mtime.Year is >= 1980 and <= 2107 ? new DateTimeOffset(mtime) : new DateTimeOffset(new DateTime(1980, 1, 1));
             if (isDir)

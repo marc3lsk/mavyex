@@ -153,7 +153,7 @@ on the device and allow the computer when the device asks.
 - **Ctrl+Shift+D – text compare:** side-by-side diff of two text files in its own window: select two files in one pane, or put the cursor on a
   file in each pane. Changed lines are paired and the changed characters highlighted; **F7 / F8** jump to the previous / next
   difference, checkboxes ignore whitespace / case, Esc closes. Works on local, SFTP and zip-inner files (text only, up to 4 MB).
-- **Archives as folders (zip, jar, tar, tar.gz / tgz, gz):** Enter on an archive browses it (path bar, search and subfolder search work inside).
+- **Archives as folders (zip, jar, war, ear, tar, tar.gz / tgz, gz):** Enter on an archive browses it (path bar, search and subfolder search work inside).
   Copy out (F5, drag, clipboard) extracts. Archives are **editable**: copy / move / paste files in, delete, rename,
   new folder / file and F4 all work. The first change extracts the archive into a working copy; when you leave the
   archive (all tabs out of it) mavyex asks **Update archive / Discard changes / Later**, and also before exiting.

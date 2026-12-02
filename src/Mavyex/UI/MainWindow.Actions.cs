@@ -623,9 +623,13 @@ public sealed partial class MainWindow
             return;
         }
         var real = path;
-        if (Archive.SplitInner(path) != null)
+        if (Archive.SplitInner(path) is { } ai)
         {
-            Say("Preparing the archive for editing…");
+            if (Archive.Active(ai.Zip) == null)
+            {
+                WithArchiveSession(path, () => EditFile(path)); // extract first (progress dialog), then again
+                return;
+            }
             try { real = Archive.RealForEdit(path); }
             catch (Exception e)
             {
@@ -782,8 +786,13 @@ public sealed partial class MainWindow
         bool remote = Remote.IsRemote(path);
         string rpath = path, rtarget = target;
         // inside an archive the rename happens in its staging copy
-        if (Archive.SplitInner(path) != null)
+        if (Archive.SplitInner(path) is { } ai)
         {
+            if (Archive.Active(ai.Zip) == null)
+            {
+                WithArchiveSession(path, () => DoRename(path, newName)); // extract first (progress dialog), then again
+                return;
+            }
             try
             {
                 rpath = Archive.RealForWrite(path);
@@ -857,8 +866,13 @@ public sealed partial class MainWindow
             return;
         }
         var target = VPath.Join(CurTab.Path, name);
-        if (Archive.InArchive(target))
+        if (Archive.SplitInner(target) is { } ai)
         {
+            if (Archive.Active(ai.Zip) == null)
+            {
+                WithArchiveSession(target, () => DoCreate(name, folder)); // extract first (progress dialog), then again
+                return;
+            }
             try { target = Archive.RealForWrite(target); }
             catch (Exception e)
             {

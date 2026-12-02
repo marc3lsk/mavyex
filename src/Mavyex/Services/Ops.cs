@@ -291,16 +291,24 @@ public static class Ops
         // Writes inside an archive work on its staging copy (the archive is rewritten when the user leaves it).
         // `orig` keeps the caller's path for each source so the policy lookup still finds it after the mapping.
         var orig = srcs.ToList();
+        var lastPrep = Stopwatch.StartNew();
+        // the first write extracts the archive (can take a while): show it as the job's progress
+        string Prepare(string p) => Archive.RealForWrite(p, cancel, (done, total) =>
+        {
+            if (done > 0 && done < total && lastPrep.ElapsedMilliseconds < 100) return;
+            lastPrep.Restart();
+            job.Publish(done, Math.Max(total, 1), $"Extracting {Name(Archive.Split(p)?.Zip ?? p)} for editing…");
+        });
         if (dest != null && Archive.InArchive(dest))
         {
             job.Publish(0, 1, "Preparing archive…");
-            dest = Archive.RealForWrite(dest);
+            dest = Prepare(dest);
         }
         if (kind is OpKind.Trash or OpKind.Delete or OpKind.Move && srcs.Any(s => Archive.SplitInner(s) != null))
         {
             job.Publish(0, 1, "Preparing archive…");
             for (int i = 0; i < srcs.Count; i++)
-                if (Archive.SplitInner(srcs[i]) != null) srcs[i] = Archive.RealForWrite(srcs[i]);
+                if (Archive.SplitInner(srcs[i]) != null) srcs[i] = Prepare(srcs[i]);
             if (kind == OpKind.Trash) kind = OpKind.Delete; // there is no recycle bin inside an archive
         }
         var errors = new List<string>();

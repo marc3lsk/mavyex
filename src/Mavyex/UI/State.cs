@@ -65,7 +65,18 @@ public sealed class EditorDialog : Dialog
     public int FocusRule = -1;
 }
 /// <summary>The user left an archive that was modified: write the changes back?</summary>
-public sealed class ArchiveUpdateDialog : Dialog { public required string Zip; public bool Quit; }
+public sealed class ArchiveUpdateDialog : ArchiveProgressDialog { public bool Quit; }
+/// <summary>The first change inside an archive: it is being extracted into its working copy (progress + Cancel).</summary>
+public sealed class ArchivePrepareDialog : ArchiveProgressDialog;
+/// <summary>An archive dialog that can show a background extract / write: progress bar, "x of y", Cancel.</summary>
+public abstract class ArchiveProgressDialog : Dialog
+{
+    public required string Zip;
+    /// <summary>Set while the background work runs.</summary>
+    public CancellationTokenSource? Busy;
+    /// <summary>Bytes done / total (total 0 = unknown), written by the worker thread.</summary>
+    public long Done, Total;
+}
 /// <summary>F5 / F6: confirm copying or moving to the other pane.</summary>
 public sealed class TransferDialog : Dialog { public OpKind Kind; public required List<string> Paths; public required string Dest; }
 /// <summary>Copy / move where some targets already exist: asks about Queue[0], then the next…</summary>

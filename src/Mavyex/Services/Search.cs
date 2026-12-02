@@ -221,7 +221,7 @@ public static class Search
         ["video"] = ["mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v"],
         ["audio"] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "wma"],
         ["doc"] = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "txt", "md", "rtf", "csv"],
-        ["archive"] = ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "jar"],
+        ["archive"] = ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "jar", "war", "ear"],
         ["code"] = ["rs", "py", "js", "ts", "tsx", "jsx", "java", "c", "cpp", "h", "hpp", "cs", "go", "rb", "php", "sh", "ps1", "json", "toml", "yaml", "yml", "xml", "html", "css", "sql"],
     };
 
