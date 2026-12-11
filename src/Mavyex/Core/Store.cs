@@ -127,6 +127,8 @@ public sealed class Store
     public bool ShowHidden { get; set; }
     /// <summary>Keyboard shortcut overrides: action name (snake_case) → "Ctrl+Shift+P, F1"; see Actions.ApplyOverrides.</summary>
     public Dictionary<string, string> Keys { get; set; } = [];
+    /// <summary>Actions run from the command palette, most recent first (snake_case names, see Actions.ActName).</summary>
+    public List<string> RecentActions { get; set; } = [];
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -207,6 +209,14 @@ public sealed class Store
         if (!Visits.TryGetValue(existing ?? key, out var v)) Visits[existing ?? key] = v = new Visit();
         v.Count++;
         v.Last = Now();
+    }
+
+    /// <summary>Moves an action (snake_case name) to the front of <see cref="RecentActions"/>.</summary>
+    public void RecordAction(string name)
+    {
+        RecentActions.Remove(name);
+        RecentActions.Insert(0, name);
+        if (RecentActions.Count > 200) RecentActions.RemoveRange(200, RecentActions.Count - 200);
     }
 
     /// <summary>Folders ranked by how often they were opened (ties: most recent first).</summary>

@@ -197,4 +197,16 @@ public class StoreTests
         s.RecordVisit("D:");
         Assert.Contains(@"D:\", s.Visits.Keys);
     }
+
+    [Fact]
+    public void RecentActionsMostRecentFirst()
+    {
+        var s = new Store();
+        s.RecordAction("copy");
+        s.RecordAction("rename");
+        s.RecordAction("copy");
+        Assert.Equal(["copy", "rename"], s.RecentActions);
+        var back = JsonSerializer.Deserialize<Store>(JsonSerializer.Serialize(s, Store.Json), Store.Json)!;
+        Assert.Equal(["copy", "rename"], back.RecentActions);
+    }
 }

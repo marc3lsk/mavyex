@@ -78,9 +78,11 @@ public sealed partial class MainWindow
         if (pal.Commands)
         {
             q = q[1..].Trim();
-            if (q.Length == 0) return Actions.PaletteActions.Select(a => (PaletteItem)new ActionItem(a)).ToList();
+            // most recently used first, never used ones keep the PaletteActions order (OrderBy is stable)
+            int Recency(Act a) => Store.RecentActions.IndexOf(Actions.ActName(a)) is var i and >= 0 ? i : int.MaxValue;
+            if (q.Length == 0) return Actions.PaletteActions.OrderBy(Recency).Select(a => (PaletteItem)new ActionItem(a)).ToList();
             return Actions.PaletteActions.Select(a => (Text.Fuzzy(q, Actions.Name(a)), a)).Where(x => x.Item1 != null)
-                .OrderByDescending(x => x.Item1).Select(x => (PaletteItem)new ActionItem(x.a)).ToList();
+                .OrderByDescending(x => x.Item1).ThenBy(x => Recency(x.a)).Select(x => (PaletteItem)new ActionItem(x.a)).ToList();
         }
         if (q.Length == 0) return pal.Folders.Select(f => (PaletteItem)new FolderItem(f.Path, f.Tag)).ToList();
         var scored = new List<(int, PaletteItem)>();
@@ -233,6 +235,8 @@ public sealed partial class MainWindow
         switch (item)
         {
             case ActionItem a:
+                Store.RecordAction(Actions.ActName(a.Action));
+                dirty = true;
                 Run(a.Action);
                 return;
             case FolderItem or GotoItem:
