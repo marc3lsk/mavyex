@@ -139,7 +139,7 @@ public sealed partial class MainWindow
                 break;
             }
             case Act.ConnectSftp:
-                Panes[pi].PathEdit = new PathEdit { Text = "sftp://", CaretAtEnd = true };
+                Panes[pi].PathEdit = new PathEdit { Tab = Panes[pi].Tab, Text = "sftp://", CaretAtEnd = true };
                 Say("Type sftp://user@host[:port]/path – keys come from Pageant");
                 break;
             case Act.SftpRoot: Navigate(pi, "sftp:"); break;
@@ -220,7 +220,7 @@ public sealed partial class MainWindow
                 ReloadAll();
                 break;
             case Act.EditPath:
-                Panes[pi].PathEdit = new PathEdit { Orig = tab.Path, Text = tab.Path };
+                Panes[pi].PathEdit = new PathEdit { Tab = Panes[pi].Tab, Orig = tab.Path, Text = tab.Path };
                 break;
             case Act.Filter:
                 tab.FilterOpen = true;

@@ -9,6 +9,8 @@ public sealed record Sugg(string Path, string Tag);
 /// <summary>The path bar while it is being edited (Ctrl+L).</summary>
 public sealed class PathEdit
 {
+    /// <summary>The tab being edited; when the pane switches to another tab the editor moves to that tab's path.</summary>
+    public Tab? Tab;
     public string Orig = "";
     public string Text = "";
     public bool Fresh = true;

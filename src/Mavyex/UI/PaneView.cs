@@ -401,6 +401,17 @@ public sealed class PaneView : Border
         var pe = Pane.PathEdit;
         if (pe != null)
         {
+            // another tab became active (or the untouched path changed, e.g. Alt+Left): edit that path instead
+            if (pe.Tab != Tab || (pe.Text == pe.Orig && pe.Orig.Length > 0 && pe.Orig != Tab.Path))
+            {
+                pe.Tab = Tab;
+                pe.Orig = pe.Text = Tab.Path;
+                pe.Sugg = [];
+                pe.SuggFor = "\u0001";
+                pe.Sel = null;
+                pe.Fresh = true;
+                pe.CaretAtEnd = false;
+            }
             if (pathBar.Child != PathBox)
             {
                 pathBar.Child = PathBox;
