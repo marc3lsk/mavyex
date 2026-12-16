@@ -40,6 +40,8 @@ public sealed class PaneView : Border
     private readonly DockPanel crumbs = new() { LastChildFill = true };
     private string crumbsKey = "";
     public readonly TextBox PathBox = new() { Padding = new Thickness(0), FontSize = 14, Background = Brushes.Transparent };
+    private const double SuggRowH = 24, SuggMaxH = 380;
+    private readonly ScrollViewer suggScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SuggMaxH, Focusable = false };
     private readonly Popup suggPopup = new() { AllowsTransparency = true, StaysOpen = true, Placement = PlacementMode.Bottom };
     private readonly StackPanel suggList = new();
     // search bar
@@ -156,7 +158,8 @@ public sealed class PaneView : Border
         PathBox.TextChanged += (_, _) => app.PathEditChanged(Pi, PathBox.Text);
         PathBox.LostKeyboardFocus += (_, e) => app.PathEditLostFocus(Pi, e.NewFocus as DependencyObject);
         suggPopup.PlacementTarget = pathBar;
-        suggPopup.Child = new Border { Child = new ScrollViewer { Content = suggList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 380 } };
+        suggPopup.Child = new Border { Child = suggScroll };
+        suggScroll.Content = suggList;
         nav.Children.Add(pathBar);
         DockPanel.SetDock(nav, Dock.Top);
         root.Children.Add(nav);
@@ -409,7 +412,7 @@ public sealed class PaneView : Border
                 pe.Sugg = [];
                 pe.SuggFor = "\u0001";
                 pe.Sel = null;
-                pe.Fresh = true;
+                pe.Fresh |= PathBox.IsKeyboardFocused; // reselect the text, but never take the focus from elsewhere
                 pe.CaretAtEnd = false;
             }
             if (pathBar.Child != PathBox)
@@ -421,8 +424,10 @@ public sealed class PaneView : Border
             if (pe.Fresh)
             {
                 pe.Fresh = false;
+                app.UpdateSuggestions(Pi); // the dropdown opens together with the box
                 Dispatcher.BeginInvoke(() =>
                 {
+                    if (Pane.PathEdit != pe) return; // closed in the meantime
                     PathBox.Focus();
                     if (pe.CaretAtEnd) PathBox.Select(PathBox.Text.Length, 0);
                     else PathBox.SelectAll();
@@ -489,6 +494,8 @@ public sealed class PaneView : Border
         crumbs.Children.Add(rest);
     }
 
+    private int? suggShownSel;
+
     private void RenderSuggestions(PathEdit pe)
     {
         suggList.Children.Clear();
@@ -508,7 +515,7 @@ public sealed class PaneView : Border
         {
             var sg = pe.Sugg[i];
             int idx = i;
-            var rowB = new Border { Height = 24, CornerRadius = new CornerRadius(5), Cursor = Cursors.Hand };
+            var rowB = new Border { Height = SuggRowH, CornerRadius = new CornerRadius(5), Cursor = Cursors.Hand };
             bool sel = pe.Sel == i;
             rowB.Background = sel ? Paint.B(Paint.Dark ? Paint.DarkSelFill : Paint.Mul(Paint.Accent, 0.3)) : Brushes.Transparent;
             rowB.MouseEnter += (_, _) => { if (!sel) rowB.Background = Paint.B(Paint.Tint(14)); };
@@ -542,6 +549,15 @@ public sealed class PaneView : Border
             rowB.MouseLeftButtonUp += (_, e) => { app.SuggestionClicked(Pi, idx); e.Handled = true; };
             suggList.Children.Add(rowB);
         }
+        if (!suggPopup.IsOpen) suggScroll.ScrollToTop();
+        if (pe.Sel is { } cur && cur != suggShownSel)
+        {
+            // keep the highlighted row visible while moving with the arrows
+            double top = cur * SuggRowH, view = suggScroll.ViewportHeight > 0 ? suggScroll.ViewportHeight : SuggMaxH;
+            if (top < suggScroll.VerticalOffset) suggScroll.ScrollToVerticalOffset(top);
+            else if (top + SuggRowH > suggScroll.VerticalOffset + view) suggScroll.ScrollToVerticalOffset(top + SuggRowH - view);
+        }
+        suggShownSel = pe.Sel;
         suggPopup.IsOpen = true;
     }
 
@@ -557,6 +573,8 @@ public sealed class PaneView : Border
     }
 
     public bool IsMouseOverSuggestions() => suggPopup.IsOpen && suggPopup.Child.IsMouseOver;
+
+    public bool IsInPathBar(Visual v) => v == pathBar || pathBar.IsAncestorOf(v);
 
     public bool IsInSuggestions(DependencyObject? d)
     {

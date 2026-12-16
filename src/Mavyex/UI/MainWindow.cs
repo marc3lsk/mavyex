@@ -116,11 +116,20 @@ public sealed partial class MainWindow : Window
         PreviewTextInput += OnTextInput;
         PreviewMouseDown += (_, e) =>
         {
+            ClosePathEditsOnClick(e.OriginalSource as DependencyObject);
             if (e.ChangedButton == MouseButton.XButton1) { Run(Act.Back); e.Handled = true; }
             else if (e.ChangedButton == MouseButton.XButton2) { Run(Act.Forward); e.Handled = true; }
         };
         Drop += (_, e) => e.Handled = true;
         Closing += OnClosing;
+        // the suggestions popup is topmost and does not move with the window: never leave it above another app
+        LocationChanged += (_, _) => ClosePathEdits();
+        Deactivated += (_, _) => Dispatcher.BeginInvoke(ClosePathEdits); // deferred: IsActive must be false by then
+        // a text box closed while another window was active leaves no focused element behind: give the keys to the list
+        Activated += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsActive && Keyboard.FocusedElement == null && dialog == null && palette == null) FocusList();
+        }, System.Windows.Threading.DispatcherPriority.Input);
         SourceInitialized += (_, _) => Theme.TitleBar(this);
         ticker.Tick += (_, _) => Tick();
         renameTicker.Tick += (_, _) => RenameTimerFired();
@@ -238,6 +247,25 @@ public sealed partial class MainWindow : Window
         // keys must reach the file list: take the focus away from text boxes
         if (Keyboard.FocusedElement is TextBox && dialog == null && palette == null) Keyboard.ClearFocus();
         Focus();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+
+    /// <summary>IsActive alone is not enough: focusing an element in the background makes WPF report the window active.</summary>
+    private static bool AnotherAppInFront() =>
+        GetForegroundWindow() is var h && h != 0 && GetWindowThreadProcessId(h, out var pid) != 0 && pid != Environment.ProcessId;
+
+    /// <summary>After closing an in-place text box: the list gets the keyboard, unless the focus has already moved
+    /// somewhere else (another box, a menu, a dialog) or another window is active.</summary>
+    private void FocusListAfter(TextBox closed)
+    {
+        if (!IsActive || AnotherAppInFront() || dialog != null || palette != null) return;
+        if (Keyboard.FocusedElement is { } f && f != closed) return;
+        FocusList();
     }
 
     private void SaveState()
@@ -427,6 +455,7 @@ public sealed partial class MainWindow : Window
 
     private void Tick()
     {
+        if (Panes.Any(p => p.PathEdit != null) && AnotherAppInFront()) ClosePathEdits(); // safety net for the topmost popup
         if (quit) return;
         bool changed = false;
         // removable drives come and go: re-read the drive list every 1.5 s

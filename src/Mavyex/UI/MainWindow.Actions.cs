@@ -758,8 +758,8 @@ public sealed partial class MainWindow
         inlineClosing = true;
         var text = views[ir.Pi].InlineBox.Text;
         Inline = null;
+        FocusListAfter(views[ir.Pi].InlineBox);
         views[ir.Pi].InlineBox.Visibility = Visibility.Collapsed;
-        FocusList();
         inlineClosing = false;
         if (commit)
         {

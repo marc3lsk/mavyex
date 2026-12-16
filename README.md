@@ -8,7 +8,7 @@ Versions up to 0.1.x were written in Rust (egui); the .NET port keeps the same f
 
 ## Features
 - Two panes, multiple tabs per pane, back/forward history per tab, session restore
-- Smart path bar: click/Ctrl+L to edit, paste any path (quotes, `%ENV%`, `~`, `file:///`), Tab-completion with suggestions
+- Smart path bar: click/Ctrl+L to edit, paste any path (quotes, `%ENV%`, `~`, `file:///`), Tab-completion with suggestions; all favorites (incl. SFTP / FTP / adb) and recent folders drop down at once
 - Command palette like VS Code: **Ctrl+Shift+P** opens it with `>` = commands; delete the `>` (or open it with
   **Ctrl+P** / Ctrl+D) to fuzzy-search favorites, open tabs and frequently used folders, or paste a path
 - Copy / move / delete (Recycle Bin) / rename / new folder / new file, progress + cancel (Esc), drag between panes, drop from Explorer

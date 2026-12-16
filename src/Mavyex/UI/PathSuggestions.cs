@@ -18,14 +18,20 @@ public static class PathSuggestions
         var q = text == orig ? "" : text.Trim();
         var fq = q.Replace('/', '\\'); // recents of remote folders use backslashes internally
 
-        // just opened (text untouched): favorites, then most frecent folders
+        // just opened (text untouched): every favorite, then the most frecent folders. Favorites are not probed: a
+        // missing folder or an unreachable server is still a favorite (and can be removed from this list).
         if (q.Length == 0)
         {
             var o = new List<Sugg>();
             foreach (var f in store.Favorites)
-                if (!VPath.Same(f, baseDir) && Fs.IsDirPath(f)) Push(o, f, "★ favorite");
+                if (seen.Add(f)) o.Add(new Sugg(f, "★ favorite"));
+            int favorites = o.Count;
             foreach (var (p, _) in store.Frecent().Take(40))
-                if (!VPath.Same(p, baseDir) && Fs.IsDirPath(p)) Push(o, p, "recent");
+            {
+                if (o.Count - favorites >= Max) break;
+                // an offline network share would block the UI for seconds: UNC paths are not probed either
+                if (!VPath.Same(p, baseDir) && !seen.Contains(p) && (p.StartsWith(@"\\") || Fs.IsDirPath(p))) o.Add(new Sugg(p, "recent"));
+            }
             return o;
         }
 

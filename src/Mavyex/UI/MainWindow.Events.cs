@@ -529,7 +529,7 @@ public sealed partial class MainWindow
         views[pi].Render();
     }
 
-    private void UpdateSuggestions(int pi)
+    public void UpdateSuggestions(int pi)
     {
         if (Panes[pi].PathEdit is not { } pe || pe.SuggFor == pe.Text) return;
         pe.Sugg = PathSuggestions.Compute(pe.Text, pe.Orig, Panes[pi].Tab.Path, Store);
@@ -540,18 +540,37 @@ public sealed partial class MainWindow
     private void ClosePathEdit(int pi)
     {
         Panes[pi].PathEdit = null;
-        FocusList();
+        FocusListAfter(views[pi].PathBox);
         Render();
+    }
+
+    private void ClosePathEdits()
+    {
+        for (int i = 0; i < Panes.Length; i++)
+            if (Panes[i].PathEdit != null) ClosePathEdit(i);
+    }
+
+    /// <summary>A click outside the path bar ends the editing. Tabs, drives, buttons and headers are not focusable, so
+    /// the box would not lose the focus by itself and would keep swallowing the keys.</summary>
+    private void ClosePathEditsOnClick(DependencyObject? source)
+    {
+        // popups (suggestions, menus) are separate visual trees
+        if (source is not System.Windows.Media.Visual v || !IsAncestorOf(v)) return;
+        for (int i = 0; i < Panes.Length; i++)
+            if (Panes[i].PathEdit != null && !views[i].IsInPathBar(v)) ClosePathEdit(i);
     }
 
     public void PathEditLostFocus(int pi, DependencyObject? newFocus)
     {
         if (Panes[pi].PathEdit == null) return;
         // clicking the popup must not close the editor
-        if (views[pi].IsInSuggestions(newFocus) || views[pi].IsMouseOverSuggestions()) return;
+        if (views[pi].IsInSuggestions(newFocus)) return;
         Dispatcher.BeginInvoke(() =>
         {
-            if (Panes[pi].PathEdit != null && !views[pi].PathBox.IsKeyboardFocused && !views[pi].IsMouseOverSuggestions()) ClosePathEdit(pi);
+            // the box's own Cut / Copy / Paste menu gives the focus back when it closes
+            if (Keyboard.FocusedElement is System.Windows.Controls.ContextMenu or System.Windows.Controls.MenuItem) return;
+            if (Panes[pi].PathEdit != null && !views[pi].PathBox.IsKeyboardFocused &&
+                !(IsActive && views[pi].IsMouseOverSuggestions())) ClosePathEdit(pi); // another window: never leave the popup above it
         }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
