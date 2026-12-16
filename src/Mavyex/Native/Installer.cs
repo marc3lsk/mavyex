@@ -26,8 +26,8 @@ internal static class Installer
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, int msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
 
-    private const uint MB_OK = 0, MB_YESNO = 4, MB_ICONERROR = 0x10, MB_ICONQUESTION = 0x20, MB_ICONINFORMATION = 0x40;
-    private const int IDYES = 6;
+    private const uint MB_OK = 0, MB_YESNO = 4, MB_RETRYCANCEL = 5, MB_SETFOREGROUND = 0x10000, MB_ICONWARNING = 0x30, MB_ICONERROR = 0x10, MB_ICONQUESTION = 0x20, MB_ICONINFORMATION = 0x40;
+    private const int IDRETRY = 4, IDYES = 6;
 
     public static int Box(string title, string text, uint style) => MessageBoxW(IntPtr.Zero, text, title, style);
 
@@ -59,9 +59,68 @@ internal static class Installer
         return psi;
     }
 
+    // ------------------------------------------------------------------ running instance
+
+    /// <summary>Other processes started from exactly this exe (portable copies and dev builds don't lock it).</summary>
+    internal static List<Process> RunningFrom(string exe)
+    {
+        var found = new List<Process>();
+        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+        {
+            try
+            {
+                if (p.Id != Environment.ProcessId && string.Equals(p.MainModule?.FileName, Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase))
+                {
+                    found.Add(p);
+                    continue;
+                }
+            }
+            catch { } // just exited, or not ours to inspect
+            p.Dispose();
+        }
+        return found;
+    }
+
+    /// <summary>Closes the windows like the user would (state is saved, unsaved archive changes are asked about), never kills.
+    /// true = the process has exited.</summary>
+    internal static bool CloseGracefully(Process p, TimeSpan timeout)
+    {
+        var until = DateTime.UtcNow + timeout;
+        IntPtr sent = IntPtr.Zero;
+        while (!p.WaitForExit(100))
+        {
+            if (DateTime.UtcNow > until) return false;
+            p.Refresh();
+            // the "main" window may be the operations / compare window first: once it is gone, the next one gets the message
+            try
+            {
+                var h = p.MainWindowHandle;
+                if (h != IntPtr.Zero && h != sent && p.CloseMainWindow()) sent = h;
+            }
+            catch (InvalidOperationException) { } // exited meanwhile
+        }
+        return true;
+    }
+
+    /// <summary>Asks before closing a running mavyex that locks the exe. false = the user declined.</summary>
+    private static bool CloseRunningWithPrompt(string exe)
+    {
+        var running = RunningFrom(exe);
+        if (running.Count == 0) return true;
+        if (Box("mavyex setup", "mavyex is running and has to be closed to continue.\n\nClose it now? File operations in progress will be interrupted.",
+                MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) return false;
+        while (true)
+        {
+            if (running.Count(p => !CloseGracefully(p, TimeSpan.FromSeconds(10))) == 0) return true;
+            if (Box("mavyex setup", "mavyex is still running. It may be asking about unsaved changes – answer it, then choose Retry.",
+                    MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) != IDRETRY) return false;
+        }
+    }
+
     // ------------------------------------------------------------------ install
 
-    public static string Install()
+    /// <summary>Returns the installed exe, or null when the user chose not to close the running mavyex.</summary>
+    public static string? Install()
     {
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("cannot locate this exe");
         var dir = InstallDir;
@@ -69,6 +128,7 @@ internal static class Installer
         Directory.CreateDirectory(dir);
         if (!string.Equals(Path.GetFullPath(exe), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
         {
+            if (!CloseRunningWithPrompt(dest)) return null;
             try
             {
                 File.Copy(exe, dest, overwrite: true);
@@ -144,7 +204,7 @@ internal static class Installer
             }
             else
             {
-                var dest = Install();
+                if (Install() is not { } dest) return;
                 Box("mavyex", $"Installed to {dest}\n\nOpen a NEW terminal and type:  mavyex .", MB_OK | MB_ICONINFORMATION);
             }
         }
@@ -162,7 +222,7 @@ internal static class Installer
         if (Box("mavyex setup", ask, MB_YESNO | MB_ICONQUESTION) != IDYES) return;
         try
         {
-            var dest = Install();
+            if (Install() is not { } dest) return;
             if (Box("mavyex setup", "Installation finished.\n\nOpen a NEW terminal and type:  mavyex .\n\nStart mavyex now?", MB_YESNO | MB_ICONINFORMATION) == IDYES)
                 Process.Start(new ProcessStartInfo(dest) { UseShellExecute = true });
         }

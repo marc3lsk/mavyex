@@ -180,7 +180,7 @@ Files inside a zip are edited in the archive's working copy (see above).
 ## Install / command line
 Run `mavyex_<version>_x64_setup.exe` (or `mavyex.exe --install`). It installs per user (no admin):
 copies to `%LOCALAPPDATA%\Programs\mavyex`, adds that folder to your user PATH, adds a Start menu shortcut and
-an "Apps & features" entry. `mavyex --uninstall` (or Apps & features) removes it again.
+an "Apps & features" entry. A running installed mavyex is closed first (after asking). `mavyex --uninstall` (or Apps & features) removes it again.
 
 Then, in any **new** terminal:
 
