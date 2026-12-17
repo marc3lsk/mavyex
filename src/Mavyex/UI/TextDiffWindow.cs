@@ -14,7 +14,9 @@ using ShapePath = System.Windows.Shapes.Path;
 namespace Mavyex.UI;
 
 /// <summary>Side-by-side text diff of two files in its own window (DiffPlex). F7/F8 prev/next difference, ignore
-/// whitespace / case, Esc closes. Works on local, SFTP and archive-inner files (text only, ≤ 4 MB).</summary>
+/// whitespace / case, Esc closes. Works on local, SFTP and archive-inner files (text only, ≤ 4 MB).
+/// Merge mode (copy / move conflict; left = existing, right = new file): every difference gets a side picked, the result
+/// is handed over in <see cref="Merged"/>; nothing is written here.</summary>
 public sealed class TextDiffWindow : Window
 {
     private readonly string pathL, pathR;
@@ -28,6 +30,14 @@ public sealed class TextDiffWindow : Window
     private int added, removed;
     private bool loaded;
     private int version;
+
+    private readonly bool merge;
+    private TextDoc? docL, docR;
+    private Pick[] picks = [];
+    private readonly DockPanel mergeBar = new() { Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly Button saveBtn = new() { Content = "Use merged file (Ctrl+S)", Focusable = false, Padding = new Thickness(14, 5, 14, 5) };
+    /// <summary>Merge mode: the result once the user accepted it.</summary>
+    public MergedFile? Merged { get; private set; }
 
     private readonly StackPanel bar = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
     private readonly Button themeBtn;
@@ -45,16 +55,17 @@ public sealed class TextDiffWindow : Window
         new PropertyMetadata(null, (d, _) => ((TextDiffWindow)d).Dispatcher.BeginInvoke(((TextDiffWindow)d).TitleBar)));
 
     /// <summary>dark: own theme of the diff window (null = follow the app). darkChanged reports a user toggle (to persist).</summary>
-    public TextDiffWindow(string a, string b, bool? dark, Action<bool>? darkChanged)
+    public TextDiffWindow(string a, string b, bool? dark, Action<bool>? darkChanged, bool merge = false)
     {
         pathL = a;
         pathR = b;
         this.dark = dark ?? Theme.IsDark;
         this.darkChanged = darkChanged;
+        this.merge = merge;
         SetResourceReference(StyleProperty, "BaseWindow");
         SetResourceReference(AppThemeProbeProperty, "RowSelBorder");
         static string Name(string p) => Remote.Pretty(p) ?? p;
-        Title = $"mavyex — Compare: {Name(a)}  ↔  {Name(b)}";
+        Title = merge ? $"mavyex — Merge: {VPath.FileName(a)}" : $"mavyex — Compare: {Name(a)}  ↔  {Name(b)}";
         Width = 1100;
         Height = 680;
         MinWidth = 480;
@@ -78,7 +89,32 @@ public sealed class TextDiffWindow : Window
         sep.SetResourceReference(Border.BackgroundProperty, "Line");
         DockPanel.SetDock(bar, Dock.Top);
         DockPanel.SetDock(sep, Dock.Top);
-        Content = new DockPanel { Margin = new Thickness(8), Children = { bar, sep, body } };
+        var dock = new DockPanel { Margin = new Thickness(8), Children = { bar, sep } };
+        if (merge)
+        {
+            BuildMergeBar();
+            DockPanel.SetDock(mergeBar, Dock.Bottom);
+            dock.Children.Add(mergeBar);
+            var heads = new Grid { Margin = new Thickness(0, 2, 0, 4) };
+            foreach (var (text, path, col) in new[] { ("Existing: ", a, 0), ("New: ", b, 1) })
+            {
+                heads.ColumnDefinitions.Add(new ColumnDefinition());
+                var t = new TextBlock { Text = text + Name(path), ToolTip = Name(path), TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.SemiBold, Margin = new Thickness(6, 0, 6, 0) };
+                Grid.SetColumn(t, col);
+                heads.Children.Add(t);
+            }
+            DockPanel.SetDock(heads, Dock.Top);
+            dock.Children.Add(heads);
+            view.Clicked += (row, isLeft) =>
+            {
+                int i = hunks.FindLastIndex(h => h <= row);
+                if (i < 0 || row >= TextMerge.HunkEnd(rows, hunks[i])) return;
+                cur = i;
+                SetPick(isLeft ? Pick.Existing : Pick.New, advance: false);
+            };
+        }
+        dock.Children.Add(body);
+        Content = dock;
 
         ignoreWs.Click += (_, _) => Rebuild();
         ignoreCase.Click += (_, _) => Rebuild();
@@ -89,6 +125,24 @@ public sealed class TextDiffWindow : Window
         RunInBackground(() =>
         {
             // Both files plus the first diff off the UI thread (big files take a moment).
+            if (merge)
+            {
+                string? error = null;
+                TextDoc? Load(string p)
+                {
+                    var doc = TextDoc.Parse(TextDiff.ReadBytes(p), out var e);
+                    if (e != null) error = $"{VPath.FileName(p)}: {e}";
+                    return doc;
+                }
+                try
+                {
+                    docL = Load(a);
+                    if (error == null) docR = Load(b);
+                }
+                catch (Exception e) { error = e.Message; }
+                if (error != null) return (Err: error, L: (List<string>?)null, R: (List<string>?)null, D: default((List<DiffRow>, int, int)));
+                return (Err: (string?)null, L: docL!.Lines, R: docR!.Lines, D: TextDiff.DiffRows(docL.Lines, docR.Lines, false, false));
+            }
             var ta = TextDiff.ReadText(a, out var err);
             var tb = err == null ? TextDiff.ReadText(b, out err) : "";
             if (err != null) return (Err: err, L: (List<string>?)null, R: (List<string>?)null, D: default((List<DiffRow>, int, int)));
@@ -144,9 +198,75 @@ public sealed class TextDiffWindow : Window
         next.Click += (_, _) => Goto(true);
         var sep = new Border { Width = 1, Margin = new Thickness(12, 4, 12, 4) };
         sep.SetResourceReference(Border.BackgroundProperty, "Line");
-        foreach (var c in new UIElement[] { prev, next, ignoreWs, ignoreCase, sep, status }) bar.Children.Add(c);
+        foreach (var c in merge ? new UIElement[] { prev, next, sep, status } : [prev, next, ignoreWs, ignoreCase, sep, status]) bar.Children.Add(c);
         body.Visibility = Visibility.Visible;
+        if (merge)
+        {
+            mergeBar.Visibility = Visibility.Visible;
+            if (hunks.Count > 0) Goto(true);
+        }
         UpdateStatus();
+    }
+
+    // ---- merge mode ----
+
+    private void BuildMergeBar()
+    {
+        saveBtn.SetResourceReference(StyleProperty, "AccentButton");
+        saveBtn.Click += (_, _) => SaveMerge();
+        var cancel = new Button { Content = "Cancel", Focusable = false, Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
+        cancel.Click += (_, _) => Close();
+        DockPanel.SetDock(cancel, Dock.Right);
+        DockPanel.SetDock(saveBtn, Dock.Right);
+        mergeBar.Children.Add(cancel);
+        mergeBar.Children.Add(saveBtn);
+        var left = new StackPanel { Orientation = Orientation.Horizontal };
+        void Add(string text, string tip, Action click, double gap = 6)
+        {
+            var b = new Button { Content = text, ToolTip = tip, Focusable = false, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, gap, 0) };
+            b.Click += (_, _) => click();
+            left.Children.Add(b);
+        }
+        Add("Existing (1)", "This difference: keep the existing version (or click its left side)", () => SetPick(Pick.Existing, true));
+        Add("New (2)", "This difference: take the new version (or click its right side)", () => SetPick(Pick.New, true));
+        Add("Both (3)", "This difference: the existing lines, then the new ones", () => SetPick(Pick.Both, true), 20);
+        Add("All existing", "Every difference: keep the existing version (then change single ones as needed)", () => PickAll(Pick.Existing));
+        Add("All new", "Every difference: take the new version (then change single ones as needed)", () => PickAll(Pick.New));
+        mergeBar.Children.Add(left);
+    }
+
+    /// <summary>Decides the current difference; advance = go on to the next undecided one.</summary>
+    private void SetPick(Pick p, bool advance)
+    {
+        if (!loaded || cur is not int c) return;
+        picks[c] = p;
+        if (advance)
+        {
+            int next = Array.FindIndex(picks, c + 1, x => x == Pick.None);
+            if (next < 0) next = Array.IndexOf(picks, Pick.None);
+            if (next >= 0) cur = next;
+            ShowCurrent();
+        }
+        MergeChanged();
+    }
+
+    private void PickAll(Pick p)
+    {
+        Array.Fill(picks, p);
+        MergeChanged();
+    }
+
+    private void MergeChanged()
+    {
+        view.SetMerge(hunks, picks, cur);
+        UpdateStatus();
+    }
+
+    private void SaveMerge()
+    {
+        if (!loaded || picks.Contains(Pick.None)) return;
+        Merged = new MergedFile(TextMerge.Compose(docL!, docR!, rows, hunks, picks), docL!.Hash, docR!.Hash);
+        Close();
     }
 
     private static FrameworkElement Spinner()
@@ -179,6 +299,11 @@ public sealed class TextDiffWindow : Window
         hunks = TextDiff.Hunks(rows);
         cur = null;
         view.SetData(left, right, rows);
+        if (merge)
+        {
+            picks = new Pick[hunks.Count];
+            view.SetMerge(hunks, picks, cur);
+        }
     }
 
     /// <summary>Recomputes after an ignore option changed (on a worker; a newer request wins).</summary>
@@ -200,15 +325,22 @@ public sealed class TextDiffWindow : Window
     {
         if (hunks.Count == 0)
         {
-            status.Text = "Files are identical";
+            status.Text = merge ? "No differences in the text" : "Files are identical";
             status.FontWeight = FontWeights.Bold;
         }
         else
         {
             var at = cur is int c ? $"{c + 1} / " : "";
             status.Text = $"{at}{hunks.Count} differences   +{added} −{removed} lines";
+            if (merge)
+            {
+                int open = picks.Count(p => p == Pick.None);
+                status.Text = $"{at}{hunks.Count} differences   " + (open == 0 ? "all decided" : $"{open} to decide");
+            }
             status.FontWeight = FontWeights.Normal;
         }
+        saveBtn.IsEnabled = !picks.Contains(Pick.None);
+        saveBtn.Opacity = saveBtn.IsEnabled ? 1 : 0.45;
     }
 
     private void Goto(bool next)
@@ -223,9 +355,15 @@ public sealed class TextDiffWindow : Window
             (int c, false) => (c + n - 1) % n,
         };
         cur = i;
-        // Both sides share one row list, so one offset scrolls them in sync; two rows of context above.
-        view.Offset = Math.Max(hunks[i] - 2.0, 0) * view.RowHeight;
+        ShowCurrent();
+        if (merge) view.SetMerge(hunks, picks, cur);
         UpdateStatus();
+    }
+
+    /// <summary>Both sides share one row list, so one offset scrolls them in sync; two rows of context above.</summary>
+    private void ShowCurrent()
+    {
+        if (cur is int c) view.Offset = Math.Max(hunks[c] - 2.0, 0) * view.RowHeight;
     }
 
     private void SyncScrollBar()
@@ -253,6 +391,10 @@ public sealed class TextDiffWindow : Window
         {
             case Key.F7: Goto(false); break;
             case Key.F8: Goto(true); break;
+            case Key.D1 or Key.NumPad1 when merge: SetPick(Pick.Existing, true); break;
+            case Key.D2 or Key.NumPad2 when merge: SetPick(Pick.New, true); break;
+            case Key.D3 or Key.NumPad3 when merge: SetPick(Pick.Both, true); break;
+            case Key.S when merge && Keyboard.Modifiers == ModifierKeys.Control: SaveMerge(); break;
             case Key.Up: view.Offset -= view.RowHeight; break;
             case Key.Down: view.Offset += view.RowHeight; break;
             case Key.PageUp: view.Offset -= page; break;
@@ -343,6 +485,50 @@ internal sealed class DiffView : FrameworkElement
     public Brush Fg = Brushes.Black, WeakFg = Brushes.Gray;
     public event Action? OffsetChanged;
 
+    // merge mode: hunk start rows, the pick of each, the current one
+    private IReadOnlyList<int> hunks = [];
+    private IReadOnlyList<Pick>? picks;
+    private int? current;
+    /// <summary>A row was clicked (merge mode): row index, left side.</summary>
+    public event Action<int, bool>? Clicked;
+
+    public void SetMerge(IReadOnlyList<int> hunkRows, IReadOnlyList<Pick> hunkPicks, int? cur)
+    {
+        (hunks, picks, current) = (hunkRows, hunkPicks, cur);
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        if (picks == null) return;
+        var p = e.GetPosition(this);
+        int row = (int)((p.Y + offset) / RowHeight);
+        if (row < rows.Count) Clicked?.Invoke(row, p.X < ActualWidth / 2);
+        e.Handled = true;
+    }
+
+    /// <summary>Veils the side that is not taken, marks the taken one with a bar and frames the current difference.</summary>
+    private void PaintMerge(DrawingContext dc, double w, double h, double half)
+    {
+        var veil = new SolidColorBrush(Dark ? Color.FromArgb(190, 28, 29, 33) : Color.FromArgb(200, 246, 246, 248));
+        var accent = new SolidColorBrush(Theme.Accent);
+        for (int i = 0; i < hunks.Count; i++)
+        {
+            double top = hunks[i] * RowHeight - offset;
+            if (top >= h) break;
+            double bottom = TextMerge.HunkEnd(rows, hunks[i]) * RowHeight - offset;
+            if (bottom <= 0) continue;
+            Rect l = new(0, top, half, bottom - top), r = new(half + Gap, top, half, bottom - top);
+            var p = picks![i];
+            foreach (var (rect, taken) in new[] { (l, p is Pick.Existing or Pick.Both), (r, p is Pick.New or Pick.Both) })
+            {
+                if (p == Pick.None) continue;
+                dc.DrawRectangle(taken ? accent : veil, null, taken ? new Rect(rect.X, rect.Y, 4, rect.Height) : rect);
+            }
+            if (i == current) dc.DrawRectangle(null, new Pen(accent, 1.5), new Rect(1, top, Math.Max(0, w - 2), bottom - top));
+        }
+    }
+
     public double RowHeight { get; } = Math.Ceiling(FontSize * Mono.FontFamily.LineSpacing) + 3;
     public double MaxOffset => Math.Max(0, rows.Count * RowHeight - ActualHeight);
 
@@ -425,6 +611,7 @@ internal sealed class DiffView : FrameworkElement
             PaintSide(dc, new Rect(0, y, half, rh), ri, row.L, lt, rt, row.Kind, true, dip);
             PaintSide(dc, new Rect(half + Gap, y, half, rh), ri, row.R, rt, lt, row.Kind, false, dip);
         }
+        if (picks != null) PaintMerge(dc, w, h, half);
     }
 
     private static string Tabs(string s) => s.Replace("\t", "    ");

@@ -181,9 +181,7 @@ public static class TextDiff
         byte[] bytes;
         try
         {
-            if (Services.Remote.IsRemote(p)) bytes = Services.Remote.ReadHead(p, Max + 1);
-            else if (Services.Archive.SplitInner(p) is var (zip, inner)) bytes = Services.Archive.ReadHead(zip, inner, Max + 1);
-            else bytes = ReadLocalHead(p, Max + 1);
+            bytes = ReadBytes(p);
         }
         catch (Exception e)
         {
@@ -198,6 +196,12 @@ public static class TextDiff
         }
         return s;
     }
+
+    /// <summary>At most Max + 1 bytes of a local, remote or archive-inner file; throws on I/O errors.</summary>
+    public static byte[] ReadBytes(string p) =>
+        Services.Remote.IsRemote(p) ? Services.Remote.ReadHead(p, Max + 1)
+        : Services.Archive.SplitInner(p) is var (zip, inner) ? Services.Archive.ReadHead(zip, inner, Max + 1)
+        : ReadLocalHead(p, Max + 1);
 
     private static byte[] ReadLocalHead(string p, int max)
     {

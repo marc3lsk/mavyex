@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Mavyex.Core;
 
 namespace Mavyex.Services;
@@ -17,6 +18,9 @@ public enum Policy
     Skip,
     /// <summary>overwrite only when the source is newer (folders are merged file by file)</summary>
     Newer,
+    /// <summary>folder onto an existing folder: items that don't exist there are copied, every other file has its own policy
+    /// (keyed by its source path; keep both when it has none)</summary>
+    Each,
 }
 
 public enum JobState { Running, Done, Cancelled, Failed }
@@ -133,8 +137,10 @@ public static class Ops
 
     public static Job Spawn(OpKind kind, IReadOnlyList<string> srcs, string? dest) => SpawnWith(kind, srcs, dest, new());
 
-    /// <summary>policies maps a source path to what to do when its target exists (default: keep both).</summary>
-    public static Job SpawnWith(OpKind kind, IReadOnlyList<string> srcs, string? dest, Dictionary<string, Policy> policies)
+    /// <summary>policies maps a source path to what to do when its target exists (default: keep both); merged: sources
+    /// whose conflict was resolved by merging – this content replaces the target instead of the source's.</summary>
+    public static Job SpawnWith(OpKind kind, IReadOnlyList<string> srcs, string? dest, Dictionary<string, Policy> policies,
+        IReadOnlyDictionary<string, MergedFile>? merged = null)
     {
         var what = srcs.Count == 1 ? VPath.FileName(srcs[0]) ?? "" : $"{srcs.Count} items";
         var job = new Job
@@ -152,7 +158,7 @@ public static class Ops
             string? error = null;
             try
             {
-                Run(kind, list, dest, pol, job);
+                Run(kind, list, dest, pol, merged, job);
                 state = job.IsCancelled ? JobState.Cancelled : JobState.Done;
             }
             catch (Exception e) when (IsCancel(e))
@@ -264,7 +270,44 @@ public static class Ops
         return Policy.Rename;
     }
 
-    private static void Run(OpKind kind, List<string> srcs, string? dest, Dictionary<string, Policy> policies, Job job)
+    /// <summary>Writes a merged file over the existing target and, for a move, removes the source. Refuses when either
+    /// file is no longer the version that was merged.</summary>
+    private static void WriteMerged(OpKind kind, string src, string target, MergedFile m, CancellationToken cancel)
+    {
+        static bool Unchanged(string p, byte[] hash) => SHA256.HashData(TextDiff.ReadBytes(p)).AsSpan().SequenceEqual(hash);
+        if (!Unchanged(target, m.ExistingHash)) throw new OpException("the existing file changed since it was merged – nothing was written");
+        if (kind == OpKind.Move && !Unchanged(src, m.NewHash)) throw new OpException("the source file changed since it was merged – nothing was written");
+        var tmp = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(tmp, m.Data);
+            if (Remote.IsRemote(target)) Remote.Upload(tmp, target, cancel, _ => { });
+            else
+            {
+                // into the existing file: it keeps its attributes and permissions
+                using var f = new FileStream(target, FileMode.Open, FileAccess.Write, FileShare.Read);
+                f.Write(m.Data);
+                f.SetLength(m.Data.Length);
+            }
+        }
+        finally
+        {
+            try { File.Delete(tmp); } catch { }
+        }
+        if (kind != OpKind.Move) return;
+        try
+        {
+            if (Remote.IsRemote(src)) Remote.RemoveAll(src);
+            else RemoveAny(src);
+        }
+        catch (Exception e)
+        {
+            throw new OpException($"merged, but could not remove source: {e.Message}");
+        }
+    }
+
+    private static void Run(OpKind kind, List<string> srcs, string? dest, Dictionary<string, Policy> policies,
+        IReadOnlyDictionary<string, MergedFile>? merged, Job job)
     {
         var cancel = job.Cts.Token;
         if (kind == OpKind.Zip)
@@ -356,13 +399,44 @@ public static class Ops
                     }
                 }
                 var pr = new Progress(job, srcs.Sum(SrcSize));
-                for (int i = 0; i < srcs.Count; i++)
+                // a stack, so a folder's items run before its Cleanup; Known = policy decided by the parent folder
+                var work = new Stack<(string Src, string Orig, string Dest, Policy? Known, bool Cleanup)>();
+                for (int i = srcs.Count - 1; i >= 0; i--) work.Push((srcs[i], orig[i], dest, null, false));
+                while (work.TryPop(out var w))
                 {
-                    var s = srcs[i];
+                    var s = w.Src;
+                    dest = w.Dest;
+                    if (w.Cleanup)
+                    {
+                        RemoveIfEmpty(s); // moved folder: whatever was skipped stays in it
+                        continue;
+                    }
                     if (job.IsCancelled) throw new OperationCanceledException();
                     if (VPath.FileName(s) is not { } name) continue;
-                    var policy = PolicyOf(policies, orig[i]);
+                    var policy = w.Known ?? PolicyOf(policies, w.Orig);
+                    if (policy == Policy.Each)
+                    {
+                        try
+                        {
+                            if (ExpandFolder(kind, w, name, policies, work)) continue;
+                        }
+                        catch (Exception e)
+                        {
+                            errors.Add($"{s}: {e.Message}");
+                            continue;
+                        }
+                        policy = Policy.Rename;
+                    }
                     pr.NewerOnly = policy == Policy.Newer;
+                    if (merged != null && merged.TryGetValue(w.Orig, out var mf))
+                    {
+                        long n = SrcSize(s); // before a move removes it
+                        try { WriteMerged(kind, s, VPath.Join(dest, name), mf, cancel); }
+                        catch (Exception e) when (IsCancel(e)) { throw new OperationCanceledException(); }
+                        catch (Exception e) { errors.Add($"{s}: {e.Message}"); }
+                        pr.Advance(n, s);
+                        continue;
+                    }
                     bool rs = Remote.IsRemote(s), rd = Remote.IsRemote(dest);
                     if (rs || rd)
                     {
@@ -485,6 +559,44 @@ public static class Ops
             if (errors.Count > 3) msg += $" (+{errors.Count - 3} more)";
             throw new OpException(msg);
         }
+    }
+
+    /// <summary><see cref="Policy.Each"/>: queues the items of a folder one by one. False = not a folder onto a folder.</summary>
+    private static bool ExpandFolder(OpKind kind, (string Src, string Orig, string Dest, Policy? Known, bool Cleanup) w, string name,
+        Dictionary<string, Policy> policies, Stack<(string, string, string, Policy?, bool)> work)
+    {
+        var target = VPath.Join(w.Dest, name);
+        bool rs = Remote.IsRemote(w.Src), rd = Remote.IsRemote(w.Dest);
+        if ((rs && rd) || VPath.Same(target, w.Src) || VPath.StartsWith(w.Dest, w.Src)) return false; // reported by the caller
+        bool local = !rs && Archive.SplitInner(w.Src) == null;
+        if (local && !IsRealDir(File.GetAttributes(w.Src))) return false;
+        if (!rd && !Directory.Exists(target)) return false;
+        var there = Conflicts.Names(target);
+        // unlike Fs.ReadDir this throws when the folder can't be read
+        var items = local
+            ? Directory.EnumerateFileSystemEntries(w.Src).Select(p => (Name: Path.GetFileName(p), IsDir: Directory.Exists(p))).ToList()
+            : Fs.ReadDir(w.Src).Select(e => (e.Name, e.IsDir)).ToList();
+        if (kind == OpKind.Move) work.Push((w.Src, w.Orig, w.Dest, null, true));
+        foreach (var (n, isDir) in Enumerable.Reverse(items))
+        {
+            var orig = VPath.Join(w.Orig, n);
+            Policy p;
+            if (!there.TryGetValue(n, out var old)) p = Policy.Overwrite; // nothing there: straight to its place
+            else if (policies.TryGetValue(orig, out var chosen)) p = chosen;
+            else p = isDir && old.IsDir ? Policy.Each : Policy.Rename; // appeared after the question: keep both
+            work.Push((VPath.Join(w.Src, n), orig, target, p, false));
+        }
+        return true;
+    }
+
+    private static void RemoveIfEmpty(string dir)
+    {
+        try
+        {
+            if (!Remote.IsRemote(dir)) Directory.Delete(dir, recursive: false); // fails when not empty
+            else if (Remote.List(dir).Count == 0) Remote.RemoveAll(dir);
+        }
+        catch { }
     }
 
     /// <summary>Removes a file, a link (not its target) or a whole folder tree.</summary>

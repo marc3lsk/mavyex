@@ -55,6 +55,56 @@ public sealed class FtpLiveTests
             Assert.Equal(big.AsSpan(0, 1000).ToArray(), Remote.ReadHead(VPath.Join(dir, @"src\big.bin"), 1000));
             Assert.Equal("hello ftp"u8.ToArray(), Remote.ReadHead(VPath.Join(dir, @"src\sub\a b.txt"), 1000));
 
+            // a merged file replaces the one on the server; a move then removes the source
+            var mine = Path.Combine(local, "a b.txt");
+            File.WriteAllText(mine, "hello new");
+            static byte[] Hash(string t) => System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(t));
+            var merged = new Dictionary<string, MergedFile> { [mine] = new("merged"u8.ToArray(), Hash("hello ftp"), Hash("hello new")) };
+            var job = Ops.SpawnWith(OpKind.Move, [mine], VPath.Join(dir, @"src\sub"), new() { [mine] = Policy.Overwrite }, merged);
+            Assert.True(job.Wait(60_000));
+            Assert.Null(job.Error);
+            Assert.Equal("merged"u8.ToArray(), Remote.ReadHead(VPath.Join(dir, @"src\sub\a b.txt"), 1000));
+            Assert.False(File.Exists(mine));
+            Remote.RemoveAll(VPath.Join(dir, @"src\sub\a b.txt"));
+            File.WriteAllText(mine, "hello ftp");
+            Remote.Upload(mine, VPath.Join(dir, @"src\sub\a b.txt"), CancellationToken.None, _ => { });
+
+            // folder onto a folder, file by file, both directions
+            var tree = Directory.CreateDirectory(Path.Combine(local, "tree", "sub")).Parent!.FullName;
+            foreach (var n in new[] { "a.txt", @"sub\b.txt", @"sub\c.txt", "new.txt" }) File.WriteAllText(Path.Combine(tree, n), "local " + n);
+            Remote.Mkdir(VPath.Join(dir, "tree"));
+            Remote.Mkdir(VPath.Join(dir, @"tree\sub"));
+            foreach (var n in new[] { "a.txt", @"sub\b.txt", @"sub\c.txt", "srv.txt" })
+            {
+                File.WriteAllText(mine, "server");
+                Remote.Upload(mine, VPath.Join(dir, VPath.Join("tree", n)), CancellationToken.None, _ => { });
+            }
+            string Srv(string n) => System.Text.Encoding.UTF8.GetString(Remote.ReadHead(VPath.Join(dir, VPath.Join("tree", n)), 100));
+            Assert.Equal(3, Conflicts.Find(tree, dir, CancellationToken.None).Ask.Count);
+            job = Ops.SpawnWith(OpKind.Copy, [tree], dir, new()
+            {
+                [tree] = Policy.Each, [Path.Combine(tree, "a.txt")] = Policy.Overwrite, [Path.Combine(tree, @"sub\b.txt")] = Policy.Skip,
+                [Path.Combine(tree, @"sub\c.txt")] = Policy.Rename,
+            });
+            Assert.True(job.Wait(60_000));
+            Assert.Null(job.Error);
+            Assert.Equal(["local a.txt", "server", "server", @"local sub\c.txt", "local new.txt", "server"],
+                new[] { "a.txt", @"sub\b.txt", @"sub\c.txt", @"sub\c (2).txt", "new.txt", "srv.txt" }.Select(Srv));
+            var rtree = VPath.Join(dir, "tree");
+            job = Ops.SpawnWith(OpKind.Move, [rtree], local, new()
+            {
+                [rtree] = Policy.Each, [VPath.Join(rtree, "a.txt")] = Policy.Overwrite, [VPath.Join(rtree, "new.txt")] = Policy.Overwrite,
+                [VPath.Join(rtree, @"sub\b.txt")] = Policy.Skip, [VPath.Join(rtree, @"sub\c.txt")] = Policy.Overwrite,
+            });
+            Assert.True(job.Wait(60_000));
+            Assert.Null(job.Error);
+            Assert.Equal("server", File.ReadAllText(Path.Combine(tree, "sub", "c.txt")));
+            Assert.Equal(@"local sub\b.txt", File.ReadAllText(Path.Combine(tree, "sub", "b.txt")));
+            Assert.True(File.Exists(Path.Combine(tree, "srv.txt")));
+            Assert.Equal("server", Srv(@"sub\b.txt")); // skipped: stays on the server, with its folders
+            Assert.Equal(["sub"], Remote.List(rtree).Select(e => e.Name));
+            Remote.RemoveAll(rtree);
+
             Remote.Rename(VPath.Join(dir, "src"), VPath.Join(dir, "moved"));
             Remote.CreateFile(VPath.Join(dir, @"moved\new.txt"));
             Assert.Throws<IOException>(() => Remote.CreateFile(VPath.Join(dir, @"moved\new.txt")));

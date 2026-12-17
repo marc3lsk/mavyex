@@ -294,7 +294,8 @@ public sealed partial class MainWindow
             DeleteDialog => "Delete",
             TransferDialog { Kind: OpKind.Move } => "Move",
             TransferDialog => "Copy",
-            ConflictDialog => "File already exists",
+            ConflictDialog { Scan: not null } => "Comparing folders…",
+            ConflictDialog c => c.Queue[0].BothFolders ? "Folder already exists" : "File already exists",
             _ => "",
         };
         stack.Children.Add(Label(title, strong: true, size: 14));
@@ -471,55 +472,76 @@ public sealed partial class MainWindow
             }
             case ConflictDialog cf:
             {
-                var src = cf.Queue[0];
-                var name = VPath.FileName(src) ?? "";
+                card.Width = 690; // all six buttons in one row
+                if (cf.Scan != null)
+                {
+                    stack.Children.Add(Label("Looking for files that already exist in:"));
+                    stack.Children.Add(Label(cf.Dest, strong: true));
+                    var stop = Btn("Cancel", CancelDialog);
+                    Dispatcher.BeginInvoke(() => stop.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+                    break;
+                }
+                var c = cf.Queue[0];
+                var name = c.Name;
+                bool folders = c.BothFolders;
                 stack.Children.Add(Label($"\"{name}\" already exists in:"));
-                stack.Children.Add(Label(cf.Dest, strong: true));
-                static string Info(string p)
+                stack.Children.Add(Label(Remote.Pretty(c.DestDir) ?? c.DestDir, strong: true));
+                static string Info(string p, Entry? e)
                 {
                     try
                     {
+                        if (e != null) return e.IsDir ? $"folder, {Text.FmtTime(e.Modified)}" : $"{Text.FmtSize(e.Size)}, {Text.FmtTime(e.Modified)}";
                         if (Directory.Exists(p)) return $"folder, {Text.FmtTime(Directory.GetLastWriteTimeUtc(p))}";
                         var fi = new FileInfo(p);
                         return fi.Exists ? $"{Text.FmtSize(fi.Length)}, {Text.FmtTime(fi.LastWriteTimeUtc)}" : "?";
                     }
                     catch { return "?"; }
                 }
-                var ex = cf.Existing.FirstOrDefault(e => e.Name == name);
-                var existing = ex == null ? Info(VPath.Join(cf.Dest, name)) : ex.IsDir ? $"folder, {Text.FmtTime(ex.Modified)}" : $"{Text.FmtSize(ex.Size)}, {Text.FmtTime(ex.Modified)}";
                 var g = new Grid { Margin = new Thickness(0, 4, 0, 4) };
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
                 g.ColumnDefinitions.Add(new ColumnDefinition());
                 g.RowDefinitions.Add(new RowDefinition());
                 g.RowDefinitions.Add(new RowDefinition());
                 void Cell(UIElement el, int r, int c) { Grid.SetRow(el, r); Grid.SetColumn(el, c); g.Children.Add(el); }
-                Cell(Label("Existing:", weak: true), 0, 0); Cell(Label(existing), 0, 1);
-                Cell(Label("New:", weak: true), 1, 0); Cell(Label(Info(src)), 1, 1);
+                Cell(Label("Existing:", weak: true), 0, 0); Cell(Label(Info(c.Target, c.Existing)), 0, 1);
+                Cell(Label("New:", weak: true), 1, 0); Cell(Label(Info(c.Src, c.New)), 1, 1);
                 stack.Children.Add(g);
-                var keep = Btn(" Keep both ", () => ConflictChoice(cf, Policy.Rename), accent: true);
+                // two servers: not supported by the copy itself
+                bool each = folders && !(Remote.IsRemote(c.Src) && Remote.IsRemote(c.DestDir));
+                Button? ask = null;
+                if (each)
+                {
+                    ask = Btn("Ask for each file", () => ResolveFolders(cf), accent: true);
+                    ask.ToolTip = "Merge the folders: new files are copied, you decide about every file that exists in both";
+                }
+                var keep = Btn(" Keep both ", () => ConflictChoice(cf, Policy.Rename), accent: !each);
                 keep.ToolTip = "Save as \"name (2)\"";
-                Btn("Overwrite", () => ConflictChoice(cf, Policy.Overwrite));
+                var over = Btn(folders ? "Overwrite all" : "Overwrite", () => ConflictChoice(cf, Policy.Overwrite));
+                if (folders) over.ToolTip = "Merge the folders and replace every file that exists in both";
                 Btn("Skip", () => ConflictChoice(cf, Policy.Skip));
                 if (!Remote.IsRemote(cf.Dest))
                 {
                     var nb = Btn("Overwrite if newer", () => ConflictChoice(cf, Policy.Newer));
                     nb.ToolTip = "Replace only when the new file is newer";
                 }
+                if (CanMerge(c))
+                {
+                    var mb = Btn("Merge…", () => MergeConflict(cf));
+                    mb.ToolTip = "Text files: pick the existing or the new version of every difference";
+                }
                 Btn("Cancel", CancelDialog);
-                Dispatcher.BeginInvoke(() => keep.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+                Dispatcher.BeginInvoke(() => (ask ?? keep).Focus(), System.Windows.Threading.DispatcherPriority.Input);
                 if (cf.Queue.Count > 1)
                 {
                     var all = new CheckBox { Content = $"Do this for all {cf.Queue.Count - 1} remaining conflicts", IsChecked = cf.All, Margin = new Thickness(0, 8, 0, 0) };
                     all.Click += (_, _) => cf.All = all.IsChecked == true;
                     stack.Children.Add(buttons);
                     stack.Children.Add(all);
-                    card.Width = 560;
                     card.Child = stack;
                     overlayCard = card;
                     overlay.Children.Add(card);
                     return;
                 }
-                card.Width = 560;
                 break;
             }
             case DeleteDialog del:
@@ -557,6 +579,7 @@ public sealed partial class MainWindow
             if (archiveProgress is { } ap) ap.Info.Text = "Cancelling…";
             return;
         }
+        if (dialog is ConflictDialog { Scan: { } scan }) scan.Cancel();
         if (dialog is ArchiveUpdateDialog { Quit: false } au) archSkip.Add(au.Zip.ToLowerInvariant());
         CloseDialog();
         Render();
@@ -586,22 +609,83 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>Two different files that may be text. Remote and archive files are not read here (the merge window reports
+    /// binary ones), only well-known binary types are left out.</summary>
+    private static bool CanMerge(Conflict c)
+    {
+        if (VPath.Same(c.Src, c.Target) || Archive.IsArchiveName(c.Src)) return false;
+        bool IsTextFile(string p, Entry? e)
+        {
+            if (!Remote.IsRemote(p) && Archive.SplitInner(p) == null)
+                return File.Exists(p) && new FileInfo(p).Length <= TextDiff.Max && Editor.LooksText(p);
+            return e == null || (!e.IsDir && e.Size <= TextDiff.Max && !Search.IsBinaryExt(e.Ext));
+        }
+        return IsTextFile(c.Src, c.New) && IsTextFile(c.Target, c.Existing);
+    }
+
+    /// <summary>"Ask for each file": compares the folder(s) in the background, then asks about the files found.</summary>
+    private void ResolveFolders(ConflictDialog cf)
+    {
+        var folders = (cf.All ? cf.Queue.Where(c => c.BothFolders) : cf.Queue.Take(1)).ToList();
+        cf.Queue.RemoveAll(folders.Contains);
+        cf.All = false;
+        foreach (var f in folders) cf.Chosen[f.Src] = Policy.Each;
+        var cts = cf.Scan = new CancellationTokenSource();
+        OpenDialog();
+        Task.Run(() => folders.Select(f => Conflicts.Find(f.Src, f.DestDir, cts.Token)).ToList()).ContinueWith(t => Dispatcher.BeginInvoke(() =>
+        {
+            if (dialog != cf || cts.IsCancellationRequested) return;
+            cf.Scan = null;
+            if (t.IsFaulted)
+            {
+                CloseDialog();
+                Say($"⚠ Could not compare the folders: {t.Exception!.InnerException?.Message}");
+                Render();
+                return;
+            }
+            foreach (var same in t.Result.SelectMany(r => r.Same)) cf.Chosen[same] = Policy.Overwrite; // identical: nothing to ask
+            cf.Queue.InsertRange(0, t.Result.SelectMany(r => r.Ask));
+            NextConflict(cf);
+        }), TaskScheduler.Default);
+    }
+
+    private void MergeConflict(ConflictDialog cf)
+    {
+        var src = cf.Queue[0].Src;
+        var w = new TextDiffWindow(cf.Queue[0].Target, src, Store.DiffDark, d =>
+        {
+            Store.DiffDark = d;
+            dirty = true;
+        }, merge: true) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        w.ShowDialog();
+        if (w.Merged is not { } m || dialog != cf) return; // closed without saving: the question stays
+        cf.Merged[src] = m;
+        cf.All = false; // a merge is about this one file
+        ConflictChoice(cf, Policy.Overwrite);
+    }
+
     private void ConflictChoice(ConflictDialog cf, Policy policy)
     {
         if (cf.All)
         {
-            foreach (var q in cf.Queue) cf.Chosen[q] = policy;
+            foreach (var q in cf.Queue) cf.Chosen[q.Src] = Conflicts.Resolve(policy, q);
             cf.Queue.Clear();
         }
         else
         {
-            cf.Chosen[cf.Queue[0]] = policy;
+            cf.Chosen[cf.Queue[0].Src] = Conflicts.Resolve(policy, cf.Queue[0]);
             cf.Queue.RemoveAt(0);
         }
+        NextConflict(cf);
+    }
+
+    /// <summary>Asks about the next conflict, or starts the job when all are decided.</summary>
+    private void NextConflict(ConflictDialog cf)
+    {
         if (cf.Queue.Count == 0)
         {
             CloseDialog();
-            SpawnOp(cf.Kind, cf.Srcs, cf.Dest, cf.Chosen);
+            SpawnOp(cf.Kind, cf.Srcs, cf.Dest, cf.Chosen, cf.Merged);
         }
         else
         {

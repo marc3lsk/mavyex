@@ -81,16 +81,20 @@ public abstract class ArchiveProgressDialog : Dialog
 }
 /// <summary>F5 / F6: confirm copying or moving to the other pane.</summary>
 public sealed class TransferDialog : Dialog { public OpKind Kind; public required List<string> Paths; public required string Dest; }
-/// <summary>Copy / move where some targets already exist: asks about Queue[0], then the next…</summary>
+/// <summary>Copy / move where some targets already exist: asks about Queue[0], then the next… A folder can be resolved
+/// file by file: its conflicts (found in the background, <see cref="Scan"/>) are then put in front of the queue.</summary>
 public sealed class ConflictDialog : Dialog
 {
     public OpKind Kind;
     public required List<string> Srcs;
     public required string Dest;
-    public required List<string> Queue;
-    public Dictionary<string, Policy> Chosen = new(StringComparer.OrdinalIgnoreCase);
+    public required List<Conflict> Queue;
+    public Dictionary<string, Policy> Chosen = new(StringComparer.Ordinal);
+    /// <summary>Set while the folders are being compared.</summary>
+    public CancellationTokenSource? Scan;
+    /// <summary>Conflicts resolved in the merge window (their policy is Overwrite).</summary>
+    public Dictionary<string, MergedFile> Merged = new(StringComparer.Ordinal);
     public bool All;
-    public List<Entry> Existing = [];
 }
 
 /// <summary>In-place rename editor shown inside a file-list row.</summary>

@@ -225,6 +225,13 @@ public static class Search
         ["code"] = ["rs", "py", "js", "ts", "tsx", "jsx", "java", "c", "cpp", "h", "hpp", "cs", "go", "rb", "php", "sh", "ps1", "json", "toml", "yaml", "yml", "xml", "html", "css", "sql"],
     };
 
+    private static readonly HashSet<string> BinaryExts =
+        [.. Groups["img"].Where(e => e != "svg"), .. Groups["video"], .. Groups["audio"], .. Groups["archive"],
+         "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "exe", "dll", "msi", "apk", "iso", "class", "so", "db", "ttf", "woff", "woff2"];
+
+    /// <summary>A type that is certainly not text (for files that would have to be downloaded to find out).</summary>
+    internal static bool IsBinaryExt(string ext) => BinaryExts.Contains(ext.ToLowerInvariant());
+
     internal static char Fold(char c, bool matchCase) => matchCase ? c : char.ToLowerInvariant(c);
 
     /// <summary>Per-character case fold: keeps the length, so indices map 1:1 to the original name.</summary>

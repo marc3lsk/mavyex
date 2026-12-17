@@ -619,7 +619,10 @@ public sealed partial class MainWindow : Window
             }).ToList();
             if (queue.Count > 0)
             {
-                dialog = new ConflictDialog { Kind = kind, Srcs = srcs, Dest = dest, Queue = queue, Existing = existing };
+                var rows = Panes.SelectMany(p => p.Tabs).SelectMany(t => t.Entries).Where(e => !e.IsUp).ToLookup(e => e.Path);
+                var conflicts = queue.Select(s => new Conflict(s, dest, rows[s].FirstOrDefault(),
+                    existing.FirstOrDefault(e => !e.IsUp && string.Equals(e.Name, VPath.FileName(s), StringComparison.OrdinalIgnoreCase)))).ToList();
+                dialog = new ConflictDialog { Kind = kind, Srcs = srcs, Dest = dest, Queue = conflicts };
                 OpenDialog();
                 return;
             }
@@ -627,14 +630,14 @@ public sealed partial class MainWindow : Window
         SpawnOp(kind, srcs, dest, new Dictionary<string, Policy>(StringComparer.OrdinalIgnoreCase));
     }
 
-    private void SpawnOp(OpKind kind, List<string> srcs, string? dest, Dictionary<string, Policy> policies)
+    private void SpawnOp(OpKind kind, List<string> srcs, string? dest, Dictionary<string, Policy> policies, Dictionary<string, MergedFile>? merged = null)
     {
         // rows of the deleted / moved items as they are now: the folder watcher may reload the list before the job ends
         bool removes = kind is OpKind.Trash or OpKind.Delete or OpKind.Move;
         var rows = removes
             ? Panes.SelectMany(p => p.Tabs).SelectMany(t => t.Entries).Where(e => !e.IsUp && srcs.Contains(e.Path, StringComparer.OrdinalIgnoreCase)).ToList()
             : [];
-        var job = Ops.SpawnWith(kind, srcs, dest, policies);
+        var job = Ops.SpawnWith(kind, srcs, dest, policies, merged);
         job.Completed += _ => Dispatcher.BeginInvoke(() =>
         {
             if (removes) NoteRemoved(job, srcs, rows, kind == OpKind.Move ? policies : null);
@@ -650,7 +653,7 @@ public sealed partial class MainWindow : Window
     /// the job succeeded – for a move, unless their conflict was resolved by skipping (<paramref name="movePolicies"/>).</summary>
     private void NoteRemoved(Job job, List<string> srcs, List<Entry> rows, Dictionary<string, Policy>? movePolicies = null)
     {
-        bool MaybeKept(string p) => movePolicies != null && movePolicies.TryGetValue(p, out var pol) && pol is Policy.Skip or Policy.Newer;
+        bool MaybeKept(string p) => movePolicies != null && movePolicies.TryGetValue(p, out var pol) && pol is Policy.Skip or Policy.Newer or Policy.Each;
         var removed = srcs.Where(p => Remote.IsRemote(p) || Archive.Split(p) is not null
             ? job.State == JobState.Done && !MaybeKept(p)
             : !File.Exists(p) && !Directory.Exists(p)).ToList();

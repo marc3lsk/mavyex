@@ -127,6 +127,16 @@ password box empty to keep the saved one. TLS certificates must be trusted by Wi
   F4 with upload on save. FTP ↔ SFTP / FTP → FTP copies go through a local folder.
 - Compare panes (`Ctrl+M`) can't hash files on an FTP server: same size + different date is decided by the date.
 
+## Copy / move: file already exists
+Keep both, overwrite, skip, overwrite if newer, or – for text files up to 4 MB, also on servers, devices and in archives –
+**Merge…**: the existing file (left) and the new one (right) side by side; for every difference take the existing version
+(`1` or click left), the new one (`2` or click right) or both (`3`), `F7` / `F8` move between them, **Ctrl+S** uses the
+result. The merged file replaces the existing one (its encoding and line endings are kept); a move then removes the
+source. If one of the files changed in the meantime, nothing is written.
+
+A **folder** that already exists offers **Ask for each file**: the folders are merged, new files are copied and every file
+that exists in both (subfolders included) gets the same question. Identical files are not asked about (local: by content, otherwise by size and date).
+
 ## Android devices (adb)
 A device explorer like Android Studio's, through `adb.exe` from the Android SDK Platform-Tools (found via
 `ANDROID_HOME` / `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk\platform-tools` or `PATH`). Turn on **USB debugging**
